@@ -78,11 +78,12 @@ def signed_post(ctx, user_token: str, path: str, params: dict,
     resultado real en el `code` del cuerpo: quien llama necesita ambos para distinguir «el
     servidor no contestó» de «el servidor dijo que no»."""
     ts = int(time.time() * 1000)
-    body = S.sign_body(dict(params), ts, half=ctx.sign_key)
-    headers = S.auth_headers(user_token, ts)
+    body = S.sign_body(dict(params), ts, half=ctx.sign_key, app_id=getattr(ctx, "tsp_app_id", ""))
+    headers = S.auth_headers(user_token, ts, getattr(ctx, "tsp_tenant_id", ""))
     headers.update({"Content-Type": "application/json; charset=UTF-8",
                     "Accept": "application/json, text/plain, */*",
-                    "User-Agent": "okhttp/4.9.0", "version": A.APP_VERSION,
+                    "User-Agent": "okhttp/4.9.0",
+                    "version": getattr(ctx, "app_version", "") or A.APP_VERSION,
                     "agent": "android"})
     response = requests.post(ctx.tsp_host + path, data=json.dumps(body), headers=headers,
                              timeout=timeout)

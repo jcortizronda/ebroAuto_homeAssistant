@@ -150,8 +150,8 @@ def sign_values(url_path: str, values: dict, ts_ms: int | None = None, secret: s
 
 DEPT_ID = "34"   # CountryArea.value() = prefijo de país (España=34, Italia=39, Francia=33...). VERIFICADO: 34.
 
-def headers_post(url_path: str, secret: str=SIGN_SECRET, nonce: str=SIGN_NONCE,
-                 dept_id: str=DEPT_ID, extra=None, ctx=None, values: dict | None = None):
+def headers_post(url_path: str, secret: str | None = None, nonce: str | None = None,
+                 dept_id: str | None = None, extra=None, ctx=None, values: dict | None = None):
     """Headers firmados para una POST. `ctx` (CoreCtx) proporciona los parámetros de región.
 
     Sin contexto se recurre a los valores por defecto del módulo — solo sirve al diagnóstico
@@ -159,12 +159,19 @@ def headers_post(url_path: str, secret: str=SIGN_SECRET, nonce: str=SIGN_NONCE,
     entradas con regiones distintas no se pisan entre sí.
 
     `values` = el mapa que la app firma en un GET o un PUT (ver `sign_values`); entonces va
-    también la cabecera `keys`."""
+    también la cabecera `keys`.
+
+    `secret`, `nonce` y `dept_id`: el argumento, si no el del contexto (la marca), si no la
+    constante del módulo (Ebro)."""
     channel_id = ctx.channel_id if ctx is not None else CHANNEL_ID
     country_id = ctx.country_id if ctx is not None else COUNTRY_ID
     tenant = ctx.tenant_code if ctx is not None else TENANT_CODE
     # la nube escribe sus mensajes y sus SMS en este idioma
     language = getattr(ctx, "accept_language", None) or "it-IT"
+    secret = secret or getattr(ctx, "bff_sign_secret", "") or SIGN_SECRET
+    nonce = nonce or getattr(ctx, "bff_sign_nonce", "") or SIGN_NONCE
+    dept_id = dept_id or getattr(ctx, "dept_id", "") or DEPT_ID
+    version = getattr(ctx, "app_version", "") or APP_VERSION
     sig, ts, keys = sign_values(url_path, values or {}, secret=secret, nonce=nonce)
     # Conjunto de headers COMPLETO como la app (http_config.dart headersJson + headerSignature).
     # Content-Type/Authorization son override del extraHeaderParams del builder del token.
@@ -174,7 +181,7 @@ def headers_post(url_path: str, secret: str=SIGN_SECRET, nonce: str=SIGN_NONCE,
         "Accept-Language": language,
         "Accept-Encoding": "gzip, deflate",
         "agent": "android",
-        "version": APP_VERSION,
+        "version": version,
         "Authorization": APP_BASIC,
         "DEPT-ID": dept_id,
         "TENANT-ID": tenant,
@@ -183,7 +190,7 @@ def headers_post(url_path: str, secret: str=SIGN_SECRET, nonce: str=SIGN_NONCE,
         # variantes en minúscula que enviábamos antes (inocuas, algunas rutas las leen)
         "tenantCode": tenant, "tenantID": tenant,
         "channelId": channel_id, "countryId": country_id,
-        "appversion": APP_VERSION,
+        "appversion": version,
         "User-Agent": "okhttp/4.9.0",
         # firma
         "nonce": nonce, "timestamp": str(ts), "url": url_path,

@@ -114,10 +114,13 @@ def send(ctx, cmd_key, emit=lambda m: None, params=None, denied=None):
         body = permissions.prune_for_permissions(cmd_key, body, denied)
         body.update({"clientType": "1", "seq": f"{ctx.vin}-{ts}",
                      "taskId": taskid, "vin": ctx.vin})
-        m = tsp_sign.sign_body(body, ts, half=ctx.sign_key)
+        m = tsp_sign.sign_body(body, ts, half=ctx.sign_key, app_id=getattr(ctx, "tsp_app_id", ""))
         payload = json.dumps(m, separators=(",", ":"), ensure_ascii=False).encode()
         headers = {"Authorization": token, "timestamp": str(ts),
                    "Content-Type": "application/json; charset=utf-8", "User-Agent": "okhttp/4.9.2"}
+        # Ebro no manda `x-TenantId` en las órdenes: solo una marca que lo necesite
+        if getattr(ctx, "tsp_tenant_id", ""):
+            headers["x-TenantId"] = ctx.tsp_tenant_id
         emit(f"enviando {c['name']} (taskId:{src})…")
         req = urllib.request.Request(url, data=payload, headers=headers, method="POST")
         try:

@@ -55,6 +55,8 @@ extend-immutable-calls = []
 "custom_components/ebro/core/permissions.py" = ["E501"]
 "custom_components/ebro/core/ebro_account.py" = ["E501"]
 "custom_components/ebro/core/ebro_reset.py" = ["E501"]
+"custom_components/ebro/core/brands.py" = ["E501"]
+"custom_components/ebro/core/default_env.py" = ["E501"]
 # Los tests usan nombres largos y descriptivos en castellano.
 "tests/**" = ["T20", "E501"]
 

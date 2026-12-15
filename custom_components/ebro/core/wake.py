@@ -142,7 +142,12 @@ def _refresh_token_detail(ctx) -> tuple[bool, str]:
         # legendApp:legendApp, tenant 3000010, NINGUNA firma de gateway. host = ctx.bff (legend).
         from . import ebro_login as EL
         try:
-            ok_r, res = EL.refresh_token(rt, host=ctx.bff)
+            # dept-id: el de la marca, o el prefijo del país de la cuenta en una marca sin él
+            # (Omoda/Jaecoo, Chery); el de Ebro es "34"
+            ok_r, res = EL.refresh_token(
+                rt, area_code=getattr(ctx, "dept_id", "") or "34", host=ctx.bff,
+                tenant_code=ctx.tenant_code,
+                app_version=getattr(ctx, "app_version", "") or EL.APP_VERSION)
         except Exception as err:
             return _refresh_outcome(ctx, False, f"red:{type(err).__name__}")
         if not ok_r:

@@ -86,10 +86,12 @@ def build_sign(params: dict, ts_ms: int, half: str = HALF) -> str:
     # reales (airControl/coolingControl/heatingControl/lockControl/seatControl/window/findCar...).
     return base64.b64encode(hashlib.sha256(base.encode("utf-8")).digest()).decode().upper()
 
-def sign_body(body_params: dict, ts_ms: int, half: str | None = None) -> dict:
-    """Replica a(Map,J,String) tag1: devuelve el body JSON final {params, appId, sign}."""
+def sign_body(body_params: dict, ts_ms: int, half: str | None = None,
+              app_id: str | None = None) -> dict:
+    """Replica a(Map,J,String) tag1: devuelve el body JSON final {params, appId, sign}.
+    `half`/`app_id` vacíos = los de Ebro (otra marca los trae en su contexto)."""
     m = dict(body_params)
-    m["appId"] = APP_ID                          # appId en los parámetros firmados
+    m["appId"] = app_id or APP_ID                # appId en los parámetros firmados
     sign = build_sign(m, ts_ms, half=half or HALF)
     m["sign"] = sign                             # sign añadido DESPUÉS de la firma
     return m

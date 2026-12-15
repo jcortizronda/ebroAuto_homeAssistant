@@ -115,3 +115,24 @@ def test_el_store_empaquetado_es_json_valido() -> None:
     assert store["regions"]
     for host, reg in store["regions"].items():
         assert set(cert_bundle._REQUIRED) <= set(reg), host
+
+
+@pytest.mark.parametrize("host", ["tspemqx-app-eu.ebroauto.com", "tspemqx-app-eu.cheryinternational.com"])
+def test_cada_broker_de_marca_da_un_juego_de_certificados_coherente(host: str) -> None:
+    """El de Chery (Omoda/Jaecoo y Chery) viene del almacén de EVbro, que lo tomó de una
+    integración pública (MIT): en la APK de la marca esos ficheros están cifrados y no se han
+    podido cotejar [DUDA]. Al menos: el CA nombra al broker y la clave es la del certificado."""
+    from cryptography import x509
+    from cryptography.hazmat.primitives import serialization
+    from cryptography.x509.oid import NameOID
+
+    out = cert_bundle.decrypt_region(host)
+    assert out is not None
+    ca = x509.load_pem_x509_certificate(out["ca.pem"])
+    cliente = x509.load_pem_x509_certificate(out["client.pem"])
+    clave = serialization.load_pem_private_key(out["client.key"], password=None)
+
+    assert ca.subject.get_attributes_for_oid(NameOID.COMMON_NAME)[0].value == host
+    assert cliente.issuer == ca.subject
+    assert cliente.subject.get_attributes_for_oid(NameOID.COMMON_NAME)[0].value == "client"
+    assert clave.public_key().public_numbers() == cliente.public_key().public_numbers()

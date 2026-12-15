@@ -18,11 +18,14 @@ from dataclasses import dataclass, field
 import os
 import threading
 
+from .brands import DEFAULT_BRAND
 from .pin_lockout import PinLockout
 
 HERE = os.path.dirname(os.path.abspath(__file__))
 
-# Valores por defecto de REGIÓN. Por defecto Ebro Auto (VERIFICADO 2026-07-27).
+# Valores por defecto de REGIÓN. Por defecto Ebro Auto (VERIFICADO 2026-07-27). Son los mismos
+# que el registro `ebro` de brands.py, que guarda además las otras marcas de la plataforma; un
+# test los mantiene iguales.
 #  - BFF (login/auth/vmc) está en legend.ebroauto.com; la telemetría/control en tspconsole.
 #  - tenant del login = "3000010" (numérico); el x-TenantId de la telemetría TSP = "euebro".
 DEFAULT_BFF = "https://legend.ebroauto.com/api"
@@ -30,7 +33,9 @@ DEFAULT_TSP_HOST = "https://tspconsole-eu.ebroauto.com"
 DEFAULT_CHANNEL_ID = "4"
 DEFAULT_COUNTRY_ID = "1"
 DEFAULT_TENANT_CODE = "3000010"          # tenant del login/BFF (legend). La telemetría TSP usa "euebro".
-DEFAULT_TSP_TENANT = "euebro"            # x-TenantId para las llamadas de telemetría/control (tspconsole)
+# Documentado, pero NUNCA se ha mandado: las peticiones al TSP llevan `x-TenantId` vacío
+# (tsp_sign.auth_headers) y las órdenes ninguno. Ver brands.EBRO.tsp_tenant_id.
+DEFAULT_TSP_TENANT = "euebro"
 # `Accept-Language` de las peticiones al BFF: lo que decían todas hasta el 25-11-2026. La nube
 # escribe en ese idioma sus mensajes y los SMS (con it-IT, el SMS llegaba en italiano). Ningún
 # código compara esos textos.
@@ -112,6 +117,18 @@ class CoreCtx:
     channel_id: str = DEFAULT_CHANNEL_ID
     country_id: str = DEFAULT_COUNTRY_ID
     tenant_code: str = DEFAULT_TENANT_CODE
+    # — parámetros de MARCA (core/brands.py: `Brand.ctx_fields()` los rellena todos) —
+    # Vacío = el valor por defecto del módulo de `core/`, que es el de Ebro: un contexto creado sin
+    # marca se comporta exactamente como antes.
+    brand: str = DEFAULT_BRAND
+    tsp_app_id: str = ""              # `appId` de los cuerpos firmados del TSP (tsp_sign.APP_ID)
+    tsp_tenant_id: str = ""           # `x-TenantId` de las peticiones al TSP ("" es lo que manda Ebro)
+    bff_sign_secret: str = ""         # firma de pasarela (ebro_auth.SIGN_SECRET / SIGN_NONCE)
+    bff_sign_nonce: str = ""
+    marketing_sign_secret: str = ""   # código por SMS y restablecimiento (ebro_reset)
+    marketing_nonce: str = ""
+    dept_id: str = ""                 # `DEPT-ID` de las peticiones firmadas al BFF (ebro_auth.DEPT_ID)
+    app_version: str = ""             # cabeceras `version`/`appversion` (ebro_auth.APP_VERSION)
     # `Accept-Language` de las peticiones (la app manda el del usuario). Se lee al crear el
     # contexto, así que quien lo crea puede cambiarlo.
     accept_language: str = field(default_factory=lambda: DEFAULT_ACCEPT_LANGUAGE)
