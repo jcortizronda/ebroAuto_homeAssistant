@@ -198,7 +198,8 @@ El sensor **«Carga programada en el coche»** enseña lo que hay puesto en el v
 cambiaste desde la app oficial: la hora, si está activada y qué días se aplica.
 
 Con la **toma de carga rápida** (CCS2) conectada, «Cable de carga conectado» también se enciende: en
-un cargador rápido el coche solo marca esa toma.
+un cargador rápido el coche solo marca esa toma. La carga programada no funciona con la toma rápida
+conectada: el coche no la aplica, aunque la integración te deja ponerla.
 
 ## Salida programada
 

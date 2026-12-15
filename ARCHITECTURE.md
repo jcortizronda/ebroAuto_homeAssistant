@@ -416,8 +416,8 @@ Del traspaso de EVbro (12-2026), útil si se amplía la integración:
   `receiverName`, VIN medio tapado).
 - **Enviar un destino al coche** (`sendToCar`): la nube lo acepta y en la pantalla del coche no
   aparece nada. No implementar todavía.
-- **Carga**: con la toma rápida CCS2 conectada el coche no admite programaciones (según el dueño de
-  EVbro, sin comprobar); reanudar una carga pausada con el cable puesto no funcionó dos veces en
+- **Carga**: con la toma rápida CCS2 conectada el coche no admite la carga programada (confirmado
+  en un coche, 12-2026). La integración no lo impide: la orden se envía igual. Reanudar una carga pausada con el cable puesto no funcionó dos veces en
   un S900; un S700 paró sola a las 00:00 UTC una carga programada que cruzaba la medianoche UTC.
 - **Temperaturas de relleno**: −40 (y 87 dentro del coche) son «sin dato»; ya se filtran en los
   neumáticos.

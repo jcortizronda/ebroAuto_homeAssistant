@@ -200,7 +200,8 @@ The **"Scheduled charging on the car"** sensor shows what is set on the vehicle,
 it from the official app: the time, whether it is on and which days it applies.
 
 With the **fast-charging gun** (CCS2) connected, "Charging cable connected" turns on too: on a fast
-charger the car only flags that gun.
+charger the car only flags that gun. Scheduled charging does not work with the fast-charging gun
+connected: the car does not apply it, although the integration lets you set it.
 
 ## Scheduled departure
 
