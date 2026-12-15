@@ -47,6 +47,10 @@ class _VehicleState:
     # comando), pero está ligado al PIN y al VIN → no es compartible entre vehículos.
     taskid: str | None = None
     taskid_ts: float = 0.0
+    # Para quién se generó el taskId en caché (huella del tUserId de la cuenta y del PIN): solo
+    # se reutiliza para la misma pareja. Antes, uno generado con un PIN o una cuenta podía salir
+    # con una orden de otra.
+    taskid_owner: str = ""
     # cooldown del despertar por SMS (rate-limit real del lado Chery) y de la sonda realtime
     last_sms_ts: float = 0.0
     last_probe_ts: float = 0.0
@@ -166,6 +170,7 @@ class CoreCtx:
         """Descarta el taskId en caché (el coche lo ha rechazado o el PIN ha cambiado)."""
         self.state.taskid = None
         self.state.taskid_ts = 0.0
+        self.state.taskid_owner = ""
 
     def reset_pin_lockout(self) -> None:
         """Pone a cero el anti-bloqueo y el taskId: se usa cuando el usuario reconfigura el PIN."""

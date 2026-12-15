@@ -96,8 +96,14 @@ class _RtSpec:
 # no previsto queda legible como "Desconocido (N)" (ver EbroRealtimeSensor._live_value) →
 # ninguna información perdida, ningún valor inventado.
 CHARGE_STATE_MAP = {"0": "Sin cargar", "1": "Cargando", "2": "Carga completada"}
-APPT_CHARGE_STATE_MAP = {"0": "Desactivada", "1": "Activa", "2": "En ejecución"}
-FAST_GUN_MAP = {"0": "Desconectada", "1": "Conectada", "2": "Conectada (carga rápida)"}
+# appointmentChargeState: 4 = la carga programada acaba de terminar (visto en tres coches justo al
+# pararse una carga programada, 2 → 4 → 0; datos de EVbro, 08-11-2026).
+APPT_CHARGE_STATE_MAP = {"0": "Desactivada", "1": "Activa", "2": "En ejecución", "4": "Finalizada"}
+# fastChargingGunStatus. El «1» es la toma de CARGA RÁPIDA (no la de alterna): el único coche visto
+# con él (28-11-2026, 20 lecturas en 30 días; datos de EVbro) cargaba a 9,9 kW de media y 21,5 como
+# mucho, más de lo que admite su cargador de a bordo. El «2» no se ha visto nunca.
+FAST_GUN_MAP = {"0": "Desconectada", "1": "Conectada (carga rápida)",
+                "2": "Conectada (carga rápida CCS2)"}
 
 
 def _fmt_charge_time(rt: dict):

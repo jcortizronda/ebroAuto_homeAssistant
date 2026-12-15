@@ -96,16 +96,14 @@ def test_get_taskid_desde_archivo(ctx: CoreCtx) -> None:
 def test_get_taskid_desde_cache(ctx: CoreCtx, freezer) -> None:
     """Regenerarlo cuesta toda la vuelta de checkPassword, que es la parte lenta del comando."""
     freezer.move_to(FROZEN)
-    ctx.state.taskid = "task-en-cache"
-    ctx.state.taskid_ts = __import__("time").time()
+    taskid.remember_taskid(ctx, "tu", "task-en-cache")
 
     assert taskid.get_taskid(ctx, "tu") == ("task-en-cache", "cache")
 
 
 def test_get_taskid_cache_caducada_regenera(ctx: CoreCtx, freezer) -> None:
     freezer.move_to(FROZEN)
-    ctx.state.taskid = "task-viejo"
-    ctx.state.taskid_ts = __import__("time").time()
+    taskid.remember_taskid(ctx, "tu", "task-viejo")
     freezer.tick(ctx.taskid_ttl + 1)
 
     with patch.object(taskid, "_mint_taskid", return_value="task-nuevo"):
@@ -204,8 +202,7 @@ def test_send_sin_token_pide_reauth(ctx: CoreCtx) -> None:
 def test_send_ok_y_envelope_firmado(ctx: CoreCtx, snapshot: SnapshotAssertion) -> None:
     """Con el reloj congelado, `seq` y la firma son reproducibles → el envelope entero cabe en
     un snapshot. Es la mejor red de seguridad contra un cambio accidental del formato."""
-    ctx.state.taskid = "task-en-cache"
-    ctx.state.taskid_ts = __import__("time").time()
+    taskid.remember_taskid(ctx, "tu", "task-en-cache")
 
     with (
         patch.object(commands.wake, "_bff_login", return_value=("UT", "tu")),
@@ -229,8 +226,7 @@ def test_send_ok_y_envelope_firmado(ctx: CoreCtx, snapshot: SnapshotAssertion) -
 def test_send_aplica_los_params_antes_de_los_campos_de_sistema(ctx: CoreCtx) -> None:
     """Los `params` sobrescriben el body del catálogo, pero clientType/seq/taskId/vin los pone
     siempre `send()`: un `params` no puede falsificarlos."""
-    ctx.state.taskid = "T"
-    ctx.state.taskid_ts = __import__("time").time()
+    taskid.remember_taskid(ctx, "tu", "T")
 
     with (
         patch.object(commands.wake, "_bff_login", return_value=("UT", "tu")),
@@ -247,8 +243,7 @@ def test_send_aplica_los_params_antes_de_los_campos_de_sistema(ctx: CoreCtx) -> 
 def test_send_codigo_de_fallo_lanza_command_error(ctx: CoreCtx) -> None:
     """Un fallo conocido = comando NO ejecutado → las entidades optimistas anulan el estado en
     vez de mostrar un falso éxito."""
-    ctx.state.taskid = "T"
-    ctx.state.taskid_ts = __import__("time").time()
+    taskid.remember_taskid(ctx, "tu", "T")
 
     with (
         patch.object(commands.wake, "_bff_login", return_value=("UT", "tu")),
@@ -264,8 +259,7 @@ def test_send_codigo_de_fallo_lanza_command_error(ctx: CoreCtx) -> None:
 @pytest.mark.freeze_time(FROZEN)
 def test_send_codigo_desconocido_no_bloquea(ctx: CoreCtx) -> None:
     """Prudencia deliberada: no se inventa un fallo que el backend no ha declarado."""
-    ctx.state.taskid = "T"
-    ctx.state.taskid_ts = __import__("time").time()
+    taskid.remember_taskid(ctx, "tu", "T")
 
     with (
         patch.object(commands.wake, "_bff_login", return_value=("UT", "tu")),
@@ -279,8 +273,7 @@ def test_send_codigo_desconocido_no_bloquea(ctx: CoreCtx) -> None:
 @pytest.mark.freeze_time(FROZEN)
 def test_send_regenera_el_taskid_y_reintenta_una_sola_vez(ctx: CoreCtx) -> None:
     """Sin este reintento el usuario vería un error por un taskId simplemente caducado."""
-    ctx.state.taskid = "task-caducado"
-    ctx.state.taskid_ts = __import__("time").time()
+    taskid.remember_taskid(ctx, "tu", "task-caducado")
     respuestas = [_urlopen({"code": "A00089"}), _urlopen({"code": "000000"})]
 
     with (
@@ -300,8 +293,7 @@ def test_send_regenera_el_taskid_y_reintenta_una_sola_vez(ctx: CoreCtx) -> None:
 @pytest.mark.freeze_time(FROZEN)
 def test_send_no_reintenta_indefinidamente(ctx: CoreCtx) -> None:
     """Dos rechazos seguidos → se rinde con CommandError, no un bucle."""
-    ctx.state.taskid = "T"
-    ctx.state.taskid_ts = __import__("time").time()
+    taskid.remember_taskid(ctx, "tu", "T")
 
     with (
         patch.object(commands.wake, "_bff_login", return_value=("UT", "tu")),
@@ -319,8 +311,7 @@ def test_send_lee_el_cuerpo_de_un_http_error(ctx: CoreCtx) -> None:
     """El backend manda el `code` real también en las respuestas 4xx."""
     import urllib.error
 
-    ctx.state.taskid = "T"
-    ctx.state.taskid_ts = __import__("time").time()
+    taskid.remember_taskid(ctx, "tu", "T")
     err = urllib.error.HTTPError("url", 400, "Bad Request", {}, None)
     err.read = lambda: json.dumps({"code": "A00084"}).encode()
 
@@ -336,15 +327,132 @@ def test_send_lee_el_cuerpo_de_un_http_error(ctx: CoreCtx) -> None:
 
 @pytest.mark.freeze_time(FROZEN)
 def test_send_error_de_red(ctx: CoreCtx) -> None:
-    ctx.state.taskid = "T"
-    ctx.state.taskid_ts = __import__("time").time()
+    taskid.remember_taskid(ctx, "tu", "T")
 
     with (
         patch.object(commands.wake, "_bff_login", return_value=("UT", "tu")),
         patch("urllib.request.urlopen", side_effect=OSError("sin ruta al host")),
-        pytest.raises(commands.CommandError, match="Error de red"),
+        pytest.raises(commands.CommandError, match="Error de red") as capt,
     ):
         commands.send(ctx, "bloquear")
+
+    # el texto de la excepción (hosts, URLs) va al registro, no al usuario
+    assert "sin ruta al host" not in str(capt.value)
+    assert capt.value.kind == "network"
+
+
+@pytest.mark.freeze_time(FROZEN)
+@pytest.mark.parametrize(
+    ("status", "body"),
+    [
+        (200, b"<html>Bad gateway</html>"),
+        (200, b'{"msg": "ok"}'),
+        (502, b"<html>502</html>"),
+        (503, b'{"code": "A99999"}'),
+    ],
+)
+def test_send_sin_respuesta_de_la_nube_no_se_da_por_hecha(ctx: CoreCtx, status, body) -> None:
+    """Sin `code`, o un HTTP de error sin un fallo conocido: puede que la orden se hiciera o no.
+    Antes se daba por hecha y la entidad optimista enseñaba, p. ej., el coche cerrado."""
+    import urllib.error
+
+    taskid.remember_taskid(ctx, "tu", "T")
+    if status == 200:
+        resp = _urlopen({})
+        resp.__enter__.return_value.read.return_value = body
+        respuesta = {"return_value": resp}
+    else:
+        err = urllib.error.HTTPError("url", status, "Error", {}, None)
+        err.read = lambda: body
+        respuesta = {"side_effect": err}
+
+    with (
+        patch.object(commands.wake, "_bff_login", return_value=("UT", "tu")),
+        patch("urllib.request.urlopen", **respuesta),
+        pytest.raises(commands.CommandError) as capt,
+    ):
+        commands.send(ctx, "desbloquear")
+
+    assert str(capt.value) == commands.UNCONFIRMED_MESSAGE
+    assert capt.value.kind == "unconfirmed"
+    assert capt.value.retryable is False and capt.value.reason is None
+
+
+# ───────────────────────── PIN: red ≠ PIN, caché por cuenta + PIN ─────────────────────────
+
+
+def test_checkpassword_sin_codigo_no_culpa_al_pin() -> None:
+    outcome = routing.classify(None, routing.CONTEXT_CHECKPASSWORD)
+    texto = taskid._checkpassword_message(outcome, "code=None")
+
+    assert outcome.counts_for_lockout is False
+    assert "PIN de comandos rechazado" not in texto
+    assert "no parece cosa del PIN" in texto
+
+
+def test_el_taskid_en_cache_solo_vale_para_la_misma_cuenta_y_pin(ctx: CoreCtx, freezer) -> None:
+    freezer.move_to(FROZEN)
+    taskid.remember_taskid(ctx, "tu", "task-de-1234")
+    with patch.object(taskid, "_mint_taskid", return_value="task-otra-cuenta"):
+        assert taskid.get_taskid(ctx, "otra-cuenta") == ("task-otra-cuenta", "checkPassword")
+
+    taskid.remember_taskid(ctx, "tu", "task-de-1234")
+    ctx.pin = "999999"
+    with patch.object(taskid, "_mint_taskid", return_value="task-de-999999"):
+        assert taskid.get_taskid(ctx, "tu") == ("task-de-999999", "checkPassword")
+
+
+def test_un_fallo_de_red_al_comprobar_el_pin_no_culpa_al_pin(ctx: CoreCtx) -> None:
+    with (
+        patch.object(taskid, "_mint_taskid", side_effect=ConnectionError("legend.example")),
+        pytest.raises(commands.CommandError) as err,
+    ):
+        taskid.get_taskid(ctx, "tu", force_mint=True)
+
+    assert err.value.reason is None and err.value.kind == "pin_unreachable"
+    assert "legend.example" not in str(err.value)
+    assert ctx.lockout.failed_attempts == 0
+
+
+def test_un_pin_que_la_nube_rechazo_no_se_vuelve_a_enviar(ctx: CoreCtx) -> None:
+    llamadas = []
+
+    def _rechaza(ctx_, tuid, attempt, pin=None, scene=0):
+        llamadas.append(pin)
+        attempt.record_failure()
+        raise commands.CommandError("PIN incorrecto", code="1", reason="pin")
+
+    with patch.object(taskid, "_checkpassword", side_effect=_rechaza):
+        with pytest.raises(commands.CommandError):
+            taskid.get_taskid(ctx, "tu", force_mint=True)
+        with pytest.raises(commands.CommandError) as otra_vez:
+            taskid.get_taskid(ctx, "tu", force_mint=True)
+
+    assert llamadas == ["1234"]          # la segunda vez no se preguntó a la nube
+    assert otra_vez.value.reason == "pin" and otra_vez.value.kind == "pin_rejected"
+    assert "ya rechazó" in str(otra_vez.value)
+
+    ctx.reset_pin_lockout()
+    with patch.object(taskid, "_checkpassword", return_value="T-nuevo"):
+        assert taskid.get_taskid(ctx, "tu", force_mint=True)[0] == "T-nuevo"
+
+
+def test_mint_with_pin_usa_el_pin_y_la_escena_pedidos(ctx: CoreCtx) -> None:
+    with patch.object(taskid, "_checkpassword", return_value="T") as cp:
+        assert taskid.mint_with_pin(ctx, "tu", "654321", taskid.SCENE_CAR_SETTINGS) == "T"
+
+    _ctx, _tu, _attempt, pin, scene = cp.call_args[0]
+    assert (pin, scene) == ("654321", 2)
+
+
+def test_encode_pin_es_el_cifrado_de_siempre() -> None:
+    import hashlib
+
+    from custom_components.ebro.core import ebro_auth
+
+    assert taskid.encode_pin("123456") == ebro_auth.sm4_code(
+        hashlib.md5(b"123456").hexdigest(), "padRight32"
+    )
 
 
 # ───────────────────────── query_theft_switch ─────────────────────────

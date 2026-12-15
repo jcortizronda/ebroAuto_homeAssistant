@@ -22,7 +22,7 @@ from homeassistant.helpers.restore_state import RestoreEntity
 
 from .const import FIELDS_AS_RICH_ENTITY
 from .entity import EbroEntity, EbroRestoreStateMixin
-from .helpers import field, field_on, realtime
+from .helpers import cable_connected, field, field_on, realtime
 from .models import EbroConfigEntry
 from .vehicle.telemetry import SENSORS
 
@@ -104,6 +104,7 @@ class EbroBinarySensor(_EbroRestoreBinary):
     def __init__(self, coord, spec: dict) -> None:
         super().__init__(coord, f"Ebro {spec['name']}", spec["key"])
         self._key = spec["key"]
+        self._kind = spec.get("kind")
         dc = spec.get("dclass")
         self._attr_device_class = BinarySensorDeviceClass(dc) if dc else None
         # campos que el coche nunca envía en reposo (ej. cortina del techo, calef. parabrisas):
@@ -114,6 +115,8 @@ class EbroBinarySensor(_EbroRestoreBinary):
     def _live_is_on(self) -> bool | None:
         # [MED] None/"None"/"" = ausente → None (emerge el restored, no un falso off);
         # comparación numérica vía field_on (alinea "0.0" con lock/switch/cover).
+        if self._kind == "cable":
+            return cable_connected(self.coordinator.data)
         return field_on(field(self.coordinator.data, self._key))
 
 

@@ -45,7 +45,10 @@ from .context import (  # noqa: E402 — tras las constantes de app, a propósit
 
 SIGN_NONCE   = "chery_legend_h5"                       # nonce de headerSignature (VERIFICADO)
 SIGN_SECRET  = "5c7af05e6fbf562842ef483ee96e06a0"     # Ebro prod: SHA256(secret+nonce+url+ts) VERIFICADO
-SIGN_SECRET_TEST = "eQ9fQ9zM9yI7bZ1uY9wR2dQ1pJ6xU0zT"
+# La otra rama de `headerSignature` de la app de Ebro (entornos de prueba). NADA firma con él.
+# Hasta el 12-2026 tenía aquí el secreto de pruebas de la app de Omoda/Jaecoo; este es el de Ebro
+# (el mismo que usa EVbro).
+SIGN_SECRET_TEST = "mY3wD9fC7qG2hD9fR1pX4pG0sJ5aE4kU"
 SM4_KEY      = b"mHU80av2zFtf4OY6"                     # SM4.createHexKey -> hex de esta
 
 # ── SM4 (ECB) — implementación pura ──────────────────────────────────────────

@@ -55,6 +55,12 @@ SUCCESS_CODES = routing.SUCCESS_CODES
 FAILURE_CODES = routing.FAILURE_CODES
 RETRYABLE_CODES = routing.RETRYABLE_CODES
 
+# Una respuesta sin `code` (página HTML de una pasarela, cuerpo que no es JSON) o un estado HTTP
+# de error sin un fallo conocido: la orden pudo hacerse o no (la pasarela pudo agotar el tiempo
+# DESPUÉS de entregarla). Por eso se pide mirar el coche, no se dice que falló.
+UNCONFIRMED_MESSAGE = ("La nube de Ebro no ha confirmado la orden. Mira el estado del coche "
+                       "antes de repetirla: puede que se haya hecho o que no.")
+
 
 def send(ctx, cmd_key, emit=lambda m: None, params=None):
     """Envía un comando. emit(str) recibe los pasos (para publicarlos en HA).
@@ -73,7 +79,7 @@ def send(ctx, cmd_key, emit=lambda m: None, params=None):
         emit("acceso fallido (¿token caducado?)")
         raise CommandError(
             "Sesión caducada — vuelve a autenticarte desde el aviso de Home Assistant",
-            reason="reauth")
+            reason="reauth", kind="session")
 
     # path explícito (ej. alarma en /act/theftAlarm/setSwitch) o el clásico
     # /asc/vehicleControl/<endpoint> para los comandos de vehículo estándar.
@@ -93,7 +99,7 @@ def send(ctx, cmd_key, emit=lambda m: None, params=None):
                 "Generación de taskId desactivada (EBRO_MINT_TASKID=0) y no hay ningún "
                 "taskId disponible: los comandos no pueden ejecutarse. Reactiva la generación "
                 "automática para usar los botones.",
-                reason="config")
+                reason="config", kind="disabled")
 
         ts = int(time.time() * 1000)
         body = dict(c["body"])
@@ -115,8 +121,12 @@ def send(ctx, cmd_key, emit=lambda m: None, params=None):
             raw = e.read().decode("utf-8", "replace")
             status = e.code
         except Exception as e:
+            # El texto de la excepción (hosts, URLs, entrañas de la librería) es para el
+            # registro; al usuario le llega solo su tipo.
             emit(f"error de red: {e}")
-            raise CommandError(f"Error de red al enviar el comando: {e}") from e
+            _LOGGER.warning("Error de red enviando %s a %s: %s", c["name"], ctx.vin[-6:], e)
+            raise CommandError(f"Error de red al enviar el comando ({type(e).__name__}).",
+                               kind="network") from e
 
         code = None
         with contextlib.suppress(Exception):   # cuerpo no-JSON: se queda sin código
@@ -134,10 +144,16 @@ def send(ctx, cmd_key, emit=lambda m: None, params=None):
     meaning = CODE_MEANING.get(code, raw[:120])
     out = f"{c['name']}: HTTP {status} {code or ''} — {meaning}"
     emit(out)
+    # Sin `code`, o un estado HTTP de error sin un fallo conocido: la nube no ha confirmado nada.
+    # Antes se daba por hecha, y se enseñaba un cierre o una apertura que quizá no ocurrió.
+    if not code or (not 200 <= int(status or 0) < 300 and not outcome.failed):
+        _LOGGER.warning("Orden %s para %s sin confirmar por la nube: HTTP %s, code %s, body %r",
+                        c["name"], ctx.vin[-6:], status, code, raw[:120])
+        raise CommandError(UNCONFIRMED_MESSAGE, code=code or None, kind="unconfirmed")
     # Resultado real desde el `code` (el backend responde siempre HTTP 200). Un fallo conocido =
     # comando NO ejecutado → CommandError, así las entidades optimistas anulan el estado en vez
-    # de mostrar un falso éxito. Los códigos desconocidos quedan no bloqueantes por prudencia: no
-    # se inventa un fallo que el backend no ha declarado.
+    # de mostrar un falso éxito. Un código desconocido con HTTP 200 queda no bloqueante por
+    # prudencia: no se inventa un fallo que el backend no ha declarado.
     if outcome.failed:
         raise CommandError(out, code=outcome.code, reason=outcome.reason)
     return out

@@ -27,12 +27,16 @@ COMMANDS = [
     ("clima_off", {"endpoint": "airControl",
                    "body": {"airControlType": "0", "airType": "1", "temperature": "21.0", "times": "15"},
                    "name": "Clima apagado", "icon": "mdi:air-conditioner", "group": "Climatización"}),
+    # Parabrisas TÉRMICO (la resistencia del cristal; «luneta térmica delantera» en la app
+    # oficial), devuelto como `frontWindshieldHeat`. Hasta el 2026-11-21 se llamaba aquí
+    # «Desempañar parabrisas», que es otra orden: el desempañado CON AIRE (`frontDefrosting` de
+    # airControl, devuelto como `fWinHeatingState`).
     ("defrost_parabrisas", {"endpoint": "frontWindshieldControl",
                    "body": {"frontWindshieldHeat": "1", "times": "15"},
-                   "name": "Desempañar parabrisas", "icon": "mdi:car-defrost-front", "group": "Climatización"}),
+                   "name": "Parabrisas térmico", "icon": "mdi:car-defrost-front", "group": "Climatización"}),
     ("defrost_parabrisas_off", {"endpoint": "frontWindshieldControl",
                    "body": {"frontWindshieldHeat": "0"},
-                   "name": "Desempañar parabrisas OFF", "icon": "mdi:car-defrost-front", "group": "Climatización"}),
+                   "name": "Parabrisas térmico OFF", "icon": "mdi:car-defrost-front", "group": "Climatización"}),
     ("defrost_luneta", {"endpoint": "backDefrostingControl",
                    "body": {"backDefrosting": "1", "times": "15"},
                    "name": "Desempañar luneta", "icon": "mdi:car-defrost-rear", "group": "Climatización"}),

@@ -37,6 +37,13 @@ APP_VERSION = "1.0.11"
 _ERROR_SNIPPET_LEN = 150
 
 
+class LoginUnavailable(ConnectionError):
+    """El servidor de login no ha contestado nada sobre las credenciales: un 5xx, un 429 o una
+    página que no es JSON (la página de error de una pasarela). Es un fallo de red, nunca una
+    contraseña rechazada: tomarlo por una daba la sesión por perdida hasta reautenticar y
+    quemaba un refresh_token que seguía siendo bueno."""
+
+
 def aes_encrypt_password(plaintext: str) -> str:
     """Replica EncryptUtils.aesEncrypt: AES-CBC/PKCS7(key=IV=_PWD_KEY) → base64."""
     c = AES.new(_PWD_KEY, AES.MODE_CBC, _PWD_KEY)
@@ -85,17 +92,21 @@ def _oauth_post(params: dict, *, body: dict | None = None, area_code: str, host:
     try:
         j = r.json()
     except Exception:
-        return False, f"HTTP {r.status_code}: {r.text[:_ERROR_SNIPPET_LEN]}"
-    tok = _extract(j)
+        j = None
+    tok = _extract(j) if isinstance(j, dict) else None
     if tok:
         return True, tok
+    if not isinstance(j, dict) or r.status_code >= 500 or r.status_code == 429:
+        raise LoginUnavailable(f"HTTP {r.status_code}: {r.text[:_ERROR_SNIPPET_LEN]}")
     return False, f"HTTP {r.status_code}: {j.get('msg') or j.get(error_key) or j}"
 
 
 def password_login(mobile: str, password: str, area_code: str = "34",
                    host: str = LOGIN_HOST) -> tuple[bool, dict | str]:
     """Login teléfono+contraseña. `mobile` = solo el número; `area_code` ej. "34" (España).
-    Devuelve (True, {access_token, refresh_token,...}) o (False, mensaje)."""
+    Devuelve (True, {access_token, refresh_token,...}) o (False, mensaje) si el servidor rechaza
+    las credenciales. Lanza `LoginUnavailable` (o un error de red) cuando el servidor no ha
+    contestado nada sobre ellas."""
     return _oauth_post(
         {"username": f"{area_code}_{mobile}", "grant_type": "password", "scope": "server"},
         body={"password": aes_encrypt_password(password)},

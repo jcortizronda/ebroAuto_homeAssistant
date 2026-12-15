@@ -127,15 +127,47 @@ def test_password_login_credenciales_erroneas() -> None:
     assert "usuario o contraseña incorrectos" in detalle
 
 
-def test_password_login_respuesta_no_json() -> None:
-    """Un gateway caído devuelve HTML: no debe propagar la excepción del parser."""
-    resp = _respuesta(None, status=502, text="<html>Bad Gateway</html>")
+@pytest.mark.parametrize(
+    ("status", "payload", "text"),
+    [
+        (502, None, "<html>Bad Gateway</html>"),
+        (200, None, "<html>maintenance</html>"),
+        (500, {"msg": "Internal Server Error"}, ""),
+        (429, {"msg": "Too many requests"}, ""),
+    ],
+)
+def test_un_fallo_del_servidor_de_login_es_de_red_no_una_contrasena_rechazada(
+    status, payload, text
+) -> None:
+    """Una pasarela caída no dice nada de la contraseña. Tomarlo por un rechazo daba la sesión
+    por perdida y quemaba un refresh_token bueno."""
+    resp = _respuesta(payload, status=status, text=text)
+
+    with (
+        patch.object(ebro_login.requests, "post", return_value=resp),
+        pytest.raises(ebro_login.LoginUnavailable) as err,
+    ):
+        ebro_login.password_login("600000000", "x")
+    assert isinstance(err.value, OSError)
+    assert str(err.value).startswith(f"HTTP {status}:")
+
+    with (
+        patch.object(ebro_login.requests, "post", return_value=resp),
+        pytest.raises(ebro_login.LoginUnavailable),
+    ):
+        ebro_login.refresh_token("RT1")
+
+
+def test_una_contrasena_rechazada_sigue_siendo_un_rechazo() -> None:
+    resp = _respuesta(
+        {"msg": "El nombre de usuario no existe o la contraseña es incorrecta"}, status=401
+    )
 
     with patch.object(ebro_login.requests, "post", return_value=resp):
         ok, detalle = ebro_login.password_login("600000000", "x")
 
     assert ok is False
-    assert detalle.startswith("HTTP 502:")
+    assert detalle.startswith("HTTP 401:")
 
 
 def test_refresh_token_ok() -> None:

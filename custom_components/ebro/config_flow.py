@@ -19,6 +19,7 @@ from typing import Any
 from homeassistant import config_entries
 from homeassistant.core import HomeAssistant, callback
 from homeassistant.data_entry_flow import AbortFlow, section
+from homeassistant.exceptions import HomeAssistantError
 from homeassistant.helpers.selector import (
     TextSelector,
     TextSelectorConfig,
@@ -88,12 +89,26 @@ def _flow_ctx(hass: HomeAssistant, data: dict, token_path: str | None = None):
     )
 
 
+class CannotConnect(HomeAssistantError):
+    """El servidor de login no ha contestado sobre las credenciales (red, 5xx, 429, una página
+    que no es JSON). No es una contraseña rechazada: se muestra `cannot_connect`, no
+    `login_failed`."""
+
+
 def _password_login(hass: HomeAssistant, data: dict) -> tuple[bool, str]:
-    """Login teléfono+contraseña → guarda el token (raw) en la ruta pendiente. (ok, detalle)."""
+    """Login teléfono+contraseña → guarda el token (raw) en la ruta pendiente. (ok, detalle).
+
+    Lanza `CannotConnect` cuando el servidor no ha dicho nada de las credenciales."""
+    import requests
+
     from .core import ebro_login as EL
     phone = (data.get(CONF_PHONE) or "").strip().lstrip("+").replace(" ", "")
     area = (data.get(CONF_AREA_CODE) or DEFAULT_AREA_CODE).strip().lstrip("+")
-    ok, res = EL.password_login(phone, data.get(CONF_PASSWORD, ""), area_code=area)
+    try:
+        ok, res = EL.password_login(phone, data.get(CONF_PASSWORD, ""), area_code=area)
+    except (OSError, requests.RequestException) as err:
+        # `LoginUnavailable` es un ConnectionError (OSError)
+        raise CannotConnect(str(err)) from err
     if not ok:
         return False, str(res)
     try:
@@ -202,9 +217,13 @@ class EbroConfigFlow(config_entries.ConfigFlow, domain=DOMAIN):
             user_input = {k: v for k, v in user_input.items() if k != SECTION_ADVANCED}
             user_input.update(avanzado)
             self._data.update(user_input)
-            ok, msg = await self.hass.async_add_executor_job(
-                _password_login, self.hass, self._data
-            )
+            try:
+                ok, msg = await self.hass.async_add_executor_job(
+                    _password_login, self.hass, self._data
+                )
+            except CannotConnect as err:
+                ok, msg = False, str(err)
+                errors["base"] = "cannot_connect"
             if ok:
                 d_ok, tu, vins, detail = await self.hass.async_add_executor_job(
                     _discover, self.hass, self._data
@@ -222,7 +241,7 @@ class EbroConfigFlow(config_entries.ConfigFlow, domain=DOMAIN):
                 _LOGGER.warning("Ebro: detección del vehículo fallida: %s", detail)
             else:
                 await self.hass.async_add_executor_job(_cleanup_pending, self.hass)
-                errors["base"] = "login_failed"
+                errors.setdefault("base", "login_failed")
                 reason = _reason_line(msg)
                 _LOGGER.warning("Ebro: acceso fallido: %s", msg)
 
@@ -334,8 +353,12 @@ class EbroConfigFlow(config_entries.ConfigFlow, domain=DOMAIN):
         reason = ""
         if user_input is not None:
             data = {**entry.data, **user_input}
-            ok, msg = await self.hass.async_add_executor_job(
-                _password_login, self.hass, data)
+            try:
+                ok, msg = await self.hass.async_add_executor_job(
+                    _password_login, self.hass, data)
+            except CannotConnect as err:
+                ok, msg = False, str(err)
+                errors["base"] = "cannot_connect"
             if ok:
                 # mueve el token pendiente a la ruta definitiva del VIN y recarga
                 vin = entry.data.get(CONF_VIN, "")
@@ -345,7 +368,7 @@ class EbroConfigFlow(config_entries.ConfigFlow, domain=DOMAIN):
                 errors["base"] = "token_move_failed"
             else:
                 await self.hass.async_add_executor_job(_cleanup_pending, self.hass)
-                errors["base"] = "login_failed"
+                errors.setdefault("base", "login_failed")
                 reason = _reason_line(msg)
         schema = vol.Schema({
             vol.Required(CONF_PASSWORD): TextSelector(

@@ -169,6 +169,37 @@ def test_is_plugged_basta_una_fuente(coordinator) -> None:
     assert coordinator.polling.is_plugged() is False
 
 
+def test_la_toma_rapida_tambien_es_enchufado(coordinator) -> None:
+    """En un cargador rápido el coche deja `chargeGunState=0` y marca solo
+    `fastChargingGunStatus=1`: sin esto una carga rápida no era carga."""
+    assert _estado(
+        coordinator,
+        realtime={"hVoltageState": "1", "chargeGunState": "0", "fastChargingGunStatus": "1",
+                  "chargeState": "1"},
+    ) == ("cargando", coordinator.poll_charging_min)
+    assert _estado(
+        coordinator,
+        realtime={"chargeGunState": "0", "fastChargingGunStatus": "1", "chargeState": "0"},
+    ) == ("enchufado", coordinator.poll_plugged_min)
+
+
+def test_el_antibloqueo_del_pin_es_uno_por_cuenta(hass: HomeAssistant, coordinator) -> None:
+    """Dos coches de la misma cuenta gastan el MISMO contador de Chery: comparten el freno. Y
+    sobrevive a una recarga de la entrada (un contexto nuevo lo vuelve a encontrar)."""
+    ctx = coordinator.ctx
+    assert ctx.tuserid
+    otro = coordinator._build_ctx()
+    assert otro is not ctx
+    assert otro.lockout is ctx.lockout
+
+
+def test_el_fichero_del_taskid_no_se_lee(coordinator) -> None:
+    """Un taskId copiado a mano en un fichero se saltaría la comprobación del PIN."""
+    import os
+
+    assert coordinator.ctx.taskid_file == os.devnull
+
+
 def test_is_hv_on_por_velocidad(coordinator) -> None:
     """Red de seguridad verificada en vivo: 38 km/h con `engineState=0` y `hVoltageState=1`."""
     coordinator.data = {

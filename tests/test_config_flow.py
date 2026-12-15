@@ -14,8 +14,13 @@ from homeassistant.data_entry_flow import FlowResultType
 from homeassistant.helpers import issue_registry as ir
 import pytest
 from pytest_homeassistant_custom_component.common import MockConfigEntry
+import requests
 
-from custom_components.ebro.config_flow import SECTION_ADVANCED
+from custom_components.ebro.config_flow import (
+    SECTION_ADVANCED,
+    CannotConnect,
+    _password_login,
+)
 from custom_components.ebro.const import (
     CONF_AREA_CODE,
     CONF_PASSWORD,
@@ -27,6 +32,7 @@ from custom_components.ebro.const import (
     CONF_VIN,
     DOMAIN,
 )
+from custom_components.ebro.core import ebro_login
 
 from .const import ENTRY_DATA, ENTRY_OPTIONS, TEST_PHONE, TEST_PIN, TEST_TUSERID, TEST_VIN
 
@@ -145,6 +151,7 @@ async def test_alta_con_varios_vehiculos(
     ("failed", "error"),
     [
         ("login", "login_failed"),
+        ("unavailable", "cannot_connect"),
         ("discover", "no_vehicle"),
     ],
 )
@@ -158,6 +165,9 @@ async def test_errores_y_recuperacion(
     """
     if failed == "login":
         mock_flow_backend["login"].return_value = (False, "credenciales incorrectas")
+    elif failed == "unavailable":
+        # una pasarela caída no es una contraseña rechazada
+        mock_flow_backend["login"].side_effect = CannotConnect("HTTP 502: <html>Bad Gateway</html>")
     else:
         mock_flow_backend["discover"].return_value = (False, "", [], "cuenta sin coches")
 
@@ -174,6 +184,7 @@ async def test_errores_y_recuperacion(
     mock_flow_backend["cleanup"].assert_called()
 
     # recuperación
+    mock_flow_backend["login"].side_effect = None
     mock_flow_backend["login"].return_value = (True, "ok")
     mock_flow_backend["discover"].return_value = (True, TEST_TUSERID, [TEST_VIN], "ok")
 
@@ -414,3 +425,35 @@ async def test_el_override_del_nombre_llega_al_dispositivo(hass: HomeAssistant) 
     await hass.async_block_till_done()
 
     assert entry.runtime_data.vehicle_name == "Mi coche"
+
+
+async def test_reauth_sin_respuesta_del_servidor_es_cannot_connect(
+    hass: HomeAssistant, mock_core, mock_flow_backend
+) -> None:
+    entry = MockConfigEntry(
+        domain=DOMAIN, data=ENTRY_DATA, options=ENTRY_OPTIONS, unique_id=TEST_VIN
+    )
+    entry.add_to_hass(hass)
+    mock_flow_backend["login"].side_effect = CannotConnect("HTTP 503: ")
+
+    result = await entry.start_reauth_flow(hass)
+    result = await hass.config_entries.flow.async_configure(
+        result["flow_id"], user_input={CONF_PASSWORD: "x"}
+    )
+
+    assert result["type"] is FlowResultType.FORM
+    assert result["errors"] == {"base": "cannot_connect"}
+
+
+@pytest.mark.parametrize(
+    "error",
+    [ebro_login.LoginUnavailable("HTTP 502: <html>"), requests.ConnectionError("sin red")],
+)
+def test_password_login_convierte_la_falta_de_respuesta_en_cannot_connect(
+    hass: HomeAssistant, error: Exception
+) -> None:
+    with (
+        patch.object(ebro_login, "password_login", side_effect=error),
+        pytest.raises(CannotConnect),
+    ):
+        _password_login(hass, {"phone": "600000000", "password": "x"})

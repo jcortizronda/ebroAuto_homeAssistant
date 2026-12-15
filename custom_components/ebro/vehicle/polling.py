@@ -31,7 +31,7 @@ from homeassistant.core import callback
 from homeassistant.helpers.event import async_call_later
 
 from ..const import CHARGE_LIMIT_NEAR_MIN, CHARGE_LIMIT_NEAR_SOC, SEED_PROBE_DELAY_S
-from ..helpers import field_on, is_code, realtime, to_float
+from ..helpers import fast_gun_on, field_on, is_code, realtime, to_float
 from .poll_policy import (
     BurstTracker,
     CarConditions,
@@ -78,14 +78,21 @@ class PollController:
         return self._coordinator.data
 
     def is_plugged(self) -> bool:
-        """El cable está conectado (`chargeGunState != 0`).
+        """Hay un cable conectado: el de alterna (`chargeGunState != 0`) o la toma de carga
+        rápida (`fastChargingGunStatus` 1 o 2, que en un cargador rápido es lo ÚNICO que se
+        marca; ver `helpers.cable_connected`).
 
         Basta que lo diga UNA de las dos fuentes. Una lectura realtime rancia con
         `chargeGunState=0` no debe hacer que una carga en curso se confunda con «marcha»; para
         darlo por desenchufado tienen que coincidir las dos."""
-        desde_realtime = realtime(self._data).get("chargeGunState")
-        desde_mqtt = self._coordinator.state.field("chargeGunState")
-        return bool(field_on(desde_realtime)) or bool(field_on(desde_mqtt))
+        rt = realtime(self._data)
+        state = self._coordinator.state
+        return any((
+            bool(field_on(rt.get("chargeGunState"))),
+            bool(field_on(state.field("chargeGunState"))),
+            bool(fast_gun_on(rt.get("fastChargingGunStatus"))),
+            bool(fast_gun_on(state.field("fastChargingGunStatus"))),
+        ))
 
     def is_charging(self) -> bool:
         """El coche está CARGANDO de verdad (`chargeState=1`, canal realtime).

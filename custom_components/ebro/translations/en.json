@@ -63,7 +63,8 @@
       "login_failed": "Login fallido. Revisa teléfono/contraseña.",
       "no_vehicle": "Login OK pero no se encontró ningún vehículo.",
       "token_move_failed": "No se pudo guardar el token.",
-      "pin_required": "El PIN es obligatorio."
+      "pin_required": "El PIN es obligatorio.",
+      "cannot_connect": "Could not reach the Ebro server (it gave no answer about the credentials). Try again in a few minutes."
     },
     "abort": {
       "already_configured": "This vehicle (VIN) is already configured.",
@@ -402,9 +403,6 @@
       "calefaccion_del_volante": {
         "name": "Calefacción del volante"
       },
-      "desempanado_del_parabrisas": {
-        "name": "Desempañado del parabrisas"
-      },
       "ventilacion_asiento_conductor": {
         "name": "Ventilación asiento conductor"
       },
@@ -416,6 +414,9 @@
       },
       "ventilacion_asiento_tras_izquierdo": {
         "name": "Ventilación asiento tras. izquierdo"
+      },
+      "parabrisas_termico": {
+        "name": "Parabrisas térmico"
       }
     },
     "time": {

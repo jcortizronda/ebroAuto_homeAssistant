@@ -9,6 +9,7 @@ from __future__ import annotations
 
 import asyncio
 import logging
+import os
 import time
 
 from homeassistant.core import HomeAssistant, callback
@@ -47,7 +48,7 @@ from ..const import (
     VEHICLE_BRAND,
     VEHICLE_PROBE_VERSION,
 )
-from ..helpers import field_on, realtime, to_float, truncate_status
+from ..helpers import fast_gun_on, field_on, realtime, to_float, truncate_status
 from ..models import ChargePreferences, EbroConfigEntry
 from . import certificates, charging
 from .config import VehicleConfig, build_ctx
@@ -71,6 +72,9 @@ from .timers import (
 )
 
 _LOGGER = logging.getLogger(__name__)
+
+# `hass.data[DOMAIN][PIN_LOCKOUTS_KEY]`: el anti-bloqueo del PIN de cada cuenta, por tUserId
+PIN_LOCKOUTS_KEY = "pin_lockouts"
 
 # Marcas de tiempo del payload realtime ordenadas por FIABILIDAD, que no es el orden de
 # `CLOCK_FIELDS` (ese existe para IGNORARLAS todas al calcular la huella del contenido).
@@ -568,8 +572,11 @@ class EbroCoordinator(DataUpdateCoordinator):
         # desconectarse (posible carga o fin de carga). Sin ninguno de los dos, el bucle se
         # relaja solo en su próxima reprogramación por tiempo.
         trigger = self.polling.note_message(now)
-        if "chargeGunState" in data:
-            self.polling.note_plug_change(bool(field_on(data["chargeGunState"])), now)
+        if "chargeGunState" in data or "fastChargingGunStatus" in data:
+            # cualquiera de las dos tomas (ver helpers.cable_connected)
+            plugged = (bool(field_on(data.get("chargeGunState")))
+                       or bool(fast_gun_on(data.get("fastChargingGunStatus"))))
+            self.polling.note_plug_change(plugged, now)
             trigger = True
         # respeta el switch "Actualización automática" (y el stop); no dispares en confirmaciones.
         if trigger and not message.is_confirmation and self.poll_enabled and not self.timers.closing:
@@ -603,13 +610,18 @@ class EbroCoordinator(DataUpdateCoordinator):
         """Construye el `CoreCtx` de ESTE vehículo. La fábrica es única (`vehicle_config`),
         compartida con el config flow; aquí solo se aportan las rutas por VIN.
 
-        El taskId se guarda en la carpeta de configuración y por VIN: así sobrevive a las
-        actualizaciones de HACS y no se comparte entre vehículos."""
-        return build_ctx(
-            self.config,
-            token_path=self.token_path,
-            taskid_file=self.hass.config.path(f"{DOMAIN}_{self.vin}_taskid.txt"),
-        )
+        El fichero del taskId (`taskid_file`) no se lee nunca: un taskId copiado ahí se saltaría
+        la comprobación del PIN, y nada de la integración lo escribe.
+
+        El anti-bloqueo del PIN es UNO POR CUENTA (`tUserId`), compartido por las entradas de
+        sus coches: cada `checkPassword` fallido suma en el MISMO contador de Chery, así que con
+        un contador por coche cada uno gastaba sus intentos por separado. Vive en `hass.data`
+        para que sobreviva también a la recarga de una entrada."""
+        ctx = build_ctx(self.config, token_path=self.token_path, taskid_file=os.devnull)
+        if ctx.tuserid:
+            lockouts = self.hass.data.setdefault(DOMAIN, {}).setdefault(PIN_LOCKOUTS_KEY, {})
+            ctx.state.lockout = lockouts.setdefault(ctx.tuserid, ctx.state.lockout)
+        return ctx
 
     @property
     def ctx(self):

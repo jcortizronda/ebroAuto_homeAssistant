@@ -25,7 +25,7 @@ _LOGGER = logging.getLogger(__name__)
 
 
 # Mapa campo-del-coche → entidad.
-# kind: open|onoff → binary_sensor ON si != 0 ; lock → 0=Bloqueado/1=Desbloqueado ; level → sensor 0-3
+# kind: open|onoff → binary_sensor ON si != 0 ; cable → cualquiera de las dos tomas ; lock → 0=Bloqueado/1=Desbloqueado ; level → sensor 0-3
 SENSORS = [
     {"key": "frontLeftDoor",  "name": "Puerta del. izquierda",  "comp": "binary_sensor", "dclass": "door",   "kind": "open"},
     {"key": "frontRightDoor", "name": "Puerta del. derecha",  "comp": "binary_sensor", "dclass": "door",   "kind": "open"},
@@ -43,7 +43,7 @@ SENSORS = [
     {"key": "sunshadeState",  "name": "Cortina del techo",       "comp": "binary_sensor", "dclass": "window", "kind": "open", "diag": True},
     {"key": "frontHVACState", "name": "Climatización",               "comp": "binary_sensor", "dclass": "running","kind": "onoff"},
     {"key": "airPurification","name": "Purificación de aire",  "comp": "binary_sensor", "dclass": "running","kind": "onoff"},
-    {"key": "frontWindshieldHeat", "name": "Desempañado del parabrisas", "comp": "binary_sensor", "dclass": "running", "kind": "onoff"},
+    {"key": "frontWindshieldHeat", "name": "Parabrisas térmico", "comp": "binary_sensor", "dclass": "running", "kind": "onoff"},
     {"key": "fWinHeatingState","name": "Calefacción del parabrisas", "comp": "binary_sensor", "dclass": "running", "kind": "onoff", "diag": True},
     {"key": "rWinHeatingState","name": "Calefacción de la luneta",    "comp": "binary_sensor", "dclass": "running", "kind": "onoff"},
     {"key": "steerWheelHeating","name": "Calefacción del volante",   "comp": "binary_sensor", "dclass": "running", "kind": "onoff"},
@@ -58,7 +58,8 @@ SENSORS = [
     {"key": "lSeatVentilateState2","name": "Ventilación asiento tras. izquierdo",       "comp": "sensor", "dclass": None, "kind": "level", "icon": "mdi:car-seat-cooler"},
     {"key": "rSeatVentilateState2","name": "Ventilación asiento tras. derecho",       "comp": "sensor", "dclass": None, "kind": "level", "icon": "mdi:car-seat-cooler"},
     # — telemetría adicional (campos ya enviados por el coche en el 5A02) —
-    {"key": "chargeGunState", "name": "Cable de carga conectado",  "comp": "binary_sensor", "dclass": "plug",    "kind": "onoff"},
+    # kind "cable": el de alterna O la toma rápida (`helpers.cable_connected`)
+    {"key": "chargeGunState", "name": "Cable de carga conectado",  "comp": "binary_sensor", "dclass": "plug",    "kind": "cable"},
     {"key": "engineState",    "name": "Motor",          "comp": "binary_sensor", "dclass": "running", "kind": "onoff", "icon": "mdi:engine"},
     # sunroofMoveState = código de FASE de movimiento del techo (valores 1/2/3/4/8, nunca 0):
     # no es un on/off limpio (no hay un valor "parado" conocido) → sensor de diagnóstico en crudo.
@@ -134,29 +135,43 @@ def content_fingerprint(data: dict) -> str:
     ).hexdigest()
 
 
-def format_command_result(data: dict) -> str:
-    """Traduce el resultado REAL de un push de confirmación de comando en una frase para el
-    usuario.
+def command_outcome(data: dict) -> str:
+    """Lo que dice un push de confirmación, como DATO: "failed", "running", "applied" o
+    "unknown". La misma lectura que `format_command_result`; quien tenga que decidir algo lo
+    decide con esto, nunca buscando un emoji en la frase.
 
-    Distinto del "aceptado" del backend (A00079, mostrado al enviar): aquí es lo que el
-    COCHE reporta tras intentar ejecutar. Interpretación CONSERVADORA, basada en los datos
-    reales (events.jsonl 2026-06-21) y en el significado del bean:
+    Interpretación CONSERVADORA, basada en los datos reales (events.jsonl 2026-06-21) y en el
+    significado del bean:
       - `reason` (lista) solo se rellena en los fallos → si está presente = NO conseguido;
       - `result`: 5 = operación asíncrona aún en curso (siempre con hasAsy=1);
         1/2 = ejecutado/aplicado (estado del vehículo actualizado);
-      - códigos distintos → reportados en crudo, sin inventar su significado."""
+      - códigos distintos → "unknown", sin inventar su significado."""
     # Import local: `const` ya está importado arriba, pero estos dos nombres solo se usan aquí
     # y se leen mejor al lado de la tabla que documentan.
     from ..const import CMD_RESULT_APPLIED, CMD_RESULT_ASYNC_RUNNING
 
+    if data.get("reason"):
+        return "failed"
     result = str(data.get("result", "")).strip()
-    reason = data.get("reason")
-    if reason:  # lista de motivos de fallo señalados por el coche
-        return truncate_status(f"El coche ha señalado un problema ❌ ({reason})")
     if result == CMD_RESULT_ASYNC_RUNNING:
+        return "running"
+    return "applied" if result in CMD_RESULT_APPLIED else "unknown"
+
+
+def format_command_result(data: dict) -> str:
+    """Traduce el resultado REAL de un push de confirmación de comando en una frase para el
+    usuario (la lectura la hace `command_outcome`).
+
+    Distinto del "aceptado" del backend (A00079, mostrado al enviar): aquí es lo que el
+    COCHE reporta tras intentar ejecutar."""
+    outcome = command_outcome(data)
+    if outcome == "failed":  # lista de motivos de fallo señalados por el coche
+        return truncate_status(f"El coche ha señalado un problema ❌ ({data.get('reason')})")
+    if outcome == "running":
         return "Comando en ejecución en el coche… ⏳"
-    if result in CMD_RESULT_APPLIED:
+    if outcome == "applied":
         return "Comando ejecutado y confirmado por el coche ✅"
+    result = str(data.get("result", "")).strip()
     return truncate_status(f"Confirmación recibida del coche (código {result or '?'})")
 
 

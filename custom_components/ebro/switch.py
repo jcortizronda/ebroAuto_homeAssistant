@@ -37,7 +37,10 @@ from .models import EbroConfigEntry
 #
 # (nombre visible, campo 5A02, comando base, icono)
 _COMFORT: list[tuple[str, str, str, str]] = [
-    ("Desempañado del parabrisas", "frontWindshieldHeat", "defrost_parabrisas",
+    # el parabrisas TÉRMICO (la resistencia del cristal). Se llamó «Desempañado del parabrisas»
+    # hasta el traspaso de EVbro (12-2026); el unique_id (el campo) no cambia, así que las
+    # instalaciones existentes conservan su entity_id y sus automatizaciones.
+    ("Parabrisas térmico", "frontWindshieldHeat", "defrost_parabrisas",
      "mdi:car-defrost-front"),
     ("Calefacción de la luneta", "rWinHeatingState", "defrost_luneta", "mdi:car-defrost-rear"),
     ("Calefacción del volante", "steerWheelHeating", "volante_caliente", "mdi:steering"),

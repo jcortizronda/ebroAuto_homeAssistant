@@ -12,6 +12,8 @@ import pytest
 
 from custom_components.ebro.const import MAX_STATUS_LEN
 from custom_components.ebro.helpers import (
+    cable_connected,
+    fast_gun_on,
     field,
     field_on,
     is_code,
@@ -142,3 +144,27 @@ def test_field_sin_datos_es_none() -> None:
     assert field(None, "doorLock") is None
     assert field({}, "doorLock") is None
     assert field({"fields": {}, "realtime": None}, "doorLock") is None
+
+
+@pytest.mark.parametrize(
+    ("valor", "esperado"),
+    [("0", False), ("1", True), ("2", True), ("1.0", True), ("3", False), (None, None), ("", None)],
+)
+def test_fast_gun_on(valor, esperado) -> None:
+    assert fast_gun_on(valor) is esperado
+
+
+@pytest.mark.parametrize(
+    ("realtime_", "esperado"),
+    [
+        # en un cargador rápido el coche deja chargeGunState=0 y marca solo la toma rápida
+        ({"chargeGunState": "0", "fastChargingGunStatus": "1"}, True),
+        ({"chargeGunState": "1", "fastChargingGunStatus": "0"}, True),
+        ({"chargeGunState": "0", "fastChargingGunStatus": "0"}, False),
+        ({"chargeGunState": "0"}, False),
+        ({"fastChargingGunStatus": "2"}, True),
+        ({}, None),
+    ],
+)
+def test_cable_connected_incluye_la_toma_rapida(realtime_: dict, esperado) -> None:
+    assert cable_connected({"realtime": realtime_}) is esperado

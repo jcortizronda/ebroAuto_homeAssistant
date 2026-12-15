@@ -4,14 +4,14 @@ tsp_sign.py — Firma REST del Chery Vehicle SDK (PROD EU), reconstruida byte a 
 desde el smali `smali_dex2/h/ldkb.smali`:
 
   - método b(Map,J,String)  : construye la cadena a firmar
-  - método c(String)        : SHA-256 -> hex -> toUpperCase()  (¡MAYÚSCULAS!)
+  - método c(String)        : SHA-256 -> base64 -> toUpperCase()  (¡MAYÚSCULAS!)
   - método a(Map,J,String)  : para tagEncrypt="1" añade appId, firma, añade sign
   - método a(J,String)      : header Authorization=token, timestamp, x-TenantId=""
 
 Algoritmo (EU, tagEncrypt="1"):
   half      = caracteres de posición PAR de APP_SECRET (-> "EUEBROProd89ec59274d23491084af")
   base      = <parámetros ordenados alfab. "k=v&" no vacíos> + "secretKey=" + half + "&timestamp=" + ts
-  sign      = SHA256(base) en HEX/base64 MAYÚSCULA
+  sign      = base64(SHA256(base)) en MAYÚSCULAS — base64, NO hex (verificado en 71 envelopes)
   body JSON = { ...params..., "appId": <APP_ID>, "sign": <sign> }
   header    = { Authorization: <userToken>, timestamp: <ts>, x-TenantId: "" }
 """
