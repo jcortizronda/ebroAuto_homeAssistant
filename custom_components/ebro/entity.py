@@ -70,7 +70,7 @@ class EbroEntity(CoordinatorEntity[EbroCoordinator]):
         self._attr_device_info = DeviceInfo(
             identifiers={(DOMAIN, coordinator.vin)},
             name=coordinator.vehicle_name or DEFAULT_VEHICLE_NAME,
-            manufacturer=coordinator.vehicle_brand or "Ebro",
+            manufacturer=coordinator.vehicle_brand or coordinator.brand_name,
             model=coordinator.vehicle_model or None,
         )
 

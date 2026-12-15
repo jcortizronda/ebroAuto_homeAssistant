@@ -28,6 +28,7 @@ from ..const import (
     COMMAND_SESSION_RETRIES,
     COMMAND_SETTLE_S,
     COMMAND_SETTLE_STEP_S,
+    CONF_BRAND,
     CONF_PLUGGED_WAIT_MAX,
     CONF_POLL_CHARGING,
     CONF_POLL_MOVING,
@@ -60,6 +61,7 @@ from ..const import (
     VEHICLE_BRAND,
     VEHICLE_PROBE_VERSION,
 )
+from ..core import brands
 from ..helpers import fast_gun_on, field, field_on, realtime, to_float, truncate_status
 from ..models import ChargePreferences, EbroConfigEntry
 from . import certificates, charging, departure
@@ -144,6 +146,8 @@ class EbroCoordinator(DataUpdateCoordinator):
         self.vehicle_name = override or data.get(CONF_VEHICLE_NAME) or None
         self.vehicle_model = data.get(DATA_VEHICLE_MODEL) or None
         self.vehicle_brand = data.get(DATA_VEHICLE_BRAND) or None
+        #: el fabricante del dispositivo: el de la marca de la cuenta (Ebro sin marca)
+        self.brand_name = brands.get(data.get(CONF_BRAND)).name if data.get(CONF_BRAND) else VEHICLE_BRAND
 
         # La configuración la transporta el `CoreCtx` (ver `_build_ctx`), pasado por argumento,
         # no `os.environ`. Dos consecuencias concretas:
@@ -1333,8 +1337,8 @@ class EbroCoordinator(DataUpdateCoordinator):
                 return None
             return {CONF_VEHICLE_NAME: info["name"],
                     DATA_VEHICLE_MODEL: info["model"],
-                    # La marca es constante: esta integración es solo para Ebro.
-                    DATA_VEHICLE_BRAND: VEHICLE_BRAND,
+                    # La marca la da la nube de la cuenta (core/brands.py), no la respuesta.
+                    DATA_VEHICLE_BRAND: self.brand_name,
                     # Solo para el informe de diagnóstico; ver `core.vehicles`.
                     DATA_VEHICLE_SOURCE: vehicles.source_list(respuesta, self.vin),
                     DATA_VEHICLE_FIELDS: vehicles.entry_fields(respuesta, self.vin),

@@ -60,8 +60,16 @@ PERMISSIONS_REFRESH_S = 24 * 3600
 VEHICLE_PROBE_VERSION = 2
 # valor por defecto cuando el modelo aún no se conoce
 DEFAULT_VEHICLE_NAME = "Ebro Auto"
-# Marca del vehículo: constante, esta integración es solo para Ebro.
+# Fabricante del dispositivo cuando la nube no dice el modelo.
 VEHICLE_BRAND = "Ebro"
+
+# ─────────────────────── Marca · de qué nube es la cuenta ───────────────────────
+# Ebro, Omoda/Jaecoo y Chery (Tiggo) en Europa usan el mismo software de nube de Chery
+# International con constantes distintas (core/brands.py). Ausente = Ebro (las entradas
+# anteriores a las marcas). Solo Ebro está probada desde esta integración.
+CONF_BRAND = "brand"
+#: el país de la cuenta (`countryId`): para Chery lo da la nube (`defaultEnv`) en el alta
+CONF_COUNTRY_ID = "country_id"
 
 
 # ─────────────────────── Región · a qué servidores se habla ───────────────────────
@@ -72,6 +80,8 @@ CONF_CAR_MQTT_HOST = "car_mqtt_host"
 CONF_CAR_MQTT_PORT = "car_mqtt_port"
 CONF_CHANNEL_ID = "channel_id"
 
+#: valores POR DEFECTO de región, los de Ebro. Otra marca los sustituye por los suyos
+#: (`vehicle.config.apply_brand_defaults`).
 DEFAULTS = {
     # BFF (login/auth/vmc) = legend.ebroauto.com; telemetría/control = tspconsole (VERIFICADO).
     CONF_BFF: "https://legend.ebroauto.com/api",

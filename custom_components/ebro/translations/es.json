@@ -3,9 +3,10 @@
     "step": {
       "user": {
         "title": "Ebro Auto",
-        "description": "Introduce el teléfono y la contraseña de tu cuenta Ebro, y el PIN del vehículo. El VIN y el ID de cuenta se detectan solos. La sesión se renueva sola.{reason}",
+        "description": "Introduce el teléfono y la contraseña de tu cuenta, y el PIN del vehículo. El VIN y el ID de cuenta se detectan solos. La sesión se renueva sola.\n\n**Omoda / Jaecoo y Chery son experimentales**: usan la misma nube que Ebro con otras constantes, pero no se han probado desde esta integración. Con ellas puedes entrar con el teléfono o con el correo.{reason}",
         "data": {
-          "phone": "Teléfono de la cuenta",
+          "brand": "Marca",
+          "phone": "Teléfono de la cuenta (o correo: Omoda/Jaecoo y Chery)",
           "password": "Contraseña",
           "pin": "PIN del vehículo (comandos)",
           "area_code": "Prefijo de país (ej. 34)"
@@ -13,7 +14,7 @@
         "sections": {
           "avanzado": {
             "name": "Avanzado",
-            "description": "Servidores y canal de Ebro. Vienen ya rellenos con los valores correctos para Europa: no hace falta tocarlos salvo que uses otra región o te lo pidan para diagnosticar un problema.",
+            "description": "Servidores y canal. Vienen ya rellenos con los valores de Ebro para Europa; con otra marca se usan los suyos si no los cambias. No hace falta tocarlos salvo que te lo pidan para diagnosticar un problema.",
             "data": {
               "bff": "Servidor BFF",
               "tsp_host": "Servidor TSP",
@@ -64,7 +65,8 @@
       "no_vehicle": "Inicio de sesión correcto, pero no se encontró ningún vehículo en la cuenta.",
       "token_move_failed": "No se pudo guardar el token de sesión.",
       "pin_required": "El PIN es obligatorio.",
-      "cannot_connect": "No se pudo contactar con el servidor de Ebro (no ha contestado sobre las credenciales). Reinténtalo en unos minutos."
+      "cannot_connect": "No se pudo contactar con el servidor de Ebro (no ha contestado sobre las credenciales). Reinténtalo en unos minutos.",
+      "brand_env": "La nube de la marca ha devuelto una configuración que esta integración no admite (no es la de producción)."
     },
     "abort": {
       "already_configured": "Este vehículo (VIN) ya está configurado.",
