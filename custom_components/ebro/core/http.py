@@ -42,15 +42,31 @@ def _as_dict(response: requests.Response) -> dict:
 
 
 def bff_post(ctx, path: str, body: dict, *, headers: dict | None = None,
-             timeout: int = WRITE_TIMEOUT_S) -> dict:
+             timeout: int = WRITE_TIMEOUT_S, params: dict | None = None) -> dict:
     """POST al BFF (login/PIN/vehículos). Devuelve el JSON como dict.
 
     Si no se pasan cabeceras se construyen las firmadas del gateway, que es lo que espera
-    cualquier ruta del BFF."""
+    cualquier ruta del BFF. `params` va en la query y NO se firma: en un POST la app firma la
+    ruta sola."""
     if headers is None:
         headers = A.headers_post(path, ctx=ctx)
     response = requests.post(ctx.bff + path, data=json.dumps(body), headers=headers,
-                             timeout=timeout)
+                             timeout=timeout, params=params)
+    return _as_dict(response)
+
+
+def bff_request(ctx, method: str, path: str, *, headers: dict, params: dict | None = None,
+                body: dict | None = None, timeout: int = WRITE_TIMEOUT_S) -> dict:
+    """Un GET o un PUT al BFF. Un GET lleva su mapa como parámetros de la query; un PUT, como
+    cuerpo JSON (`body`): la nube rechaza un PUT sin cuerpo («Required request body is
+    missing», 25-11-2026). En los dos casos la app firma los VALORES del mapa
+    (`ebro_auth.headers_post(..., values=…)`). Devuelve el JSON como dict, como `bff_post`."""
+    data = None
+    if body is not None:
+        headers = {**headers, "Content-Type": "application/json; charset=UTF-8"}
+        data = json.dumps(body, ensure_ascii=False).encode("utf-8")
+    response = requests.request(method, ctx.bff + path, headers=headers, params=params,
+                                data=data, timeout=timeout)
     return _as_dict(response)
 
 

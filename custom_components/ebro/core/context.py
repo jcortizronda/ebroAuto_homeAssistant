@@ -31,6 +31,10 @@ DEFAULT_CHANNEL_ID = "4"
 DEFAULT_COUNTRY_ID = "1"
 DEFAULT_TENANT_CODE = "3000010"          # tenant del login/BFF (legend). La telemetría TSP usa "euebro".
 DEFAULT_TSP_TENANT = "euebro"            # x-TenantId para las llamadas de telemetría/control (tspconsole)
+# `Accept-Language` de las peticiones al BFF: lo que decían todas hasta el 25-11-2026. La nube
+# escribe en ese idioma sus mensajes y los SMS (con it-IT, el SMS llegaba en italiano). Ningún
+# código compara esos textos.
+DEFAULT_ACCEPT_LANGUAGE = "it-IT"
 
 
 
@@ -108,6 +112,9 @@ class CoreCtx:
     channel_id: str = DEFAULT_CHANNEL_ID
     country_id: str = DEFAULT_COUNTRY_ID
     tenant_code: str = DEFAULT_TENANT_CODE
+    # `Accept-Language` de las peticiones (la app manda el del usuario). Se lee al crear el
+    # contexto, así que quien lo crea puede cambiarlo.
+    accept_language: str = field(default_factory=lambda: DEFAULT_ACCEPT_LANGUAGE)
 
     # — comportamiento —
     # generación automática del taskId: sin ella, los comandos no pueden partir (hace falta un

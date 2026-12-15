@@ -53,6 +53,8 @@ extend-immutable-calls = []
 # Módulos copiados TAL CUAL del core/ de EVbro (el otro proyecto que comparte este protocolo):
 # se mantienen idénticos para poder compararlos con un diff, y allí la línea es de 130.
 "custom_components/ebro/core/permissions.py" = ["E501"]
+"custom_components/ebro/core/ebro_account.py" = ["E501"]
+"custom_components/ebro/core/ebro_reset.py" = ["E501"]
 # Los tests usan nombres largos y descriptivos en castellano.
 "tests/**" = ["T20", "E501"]
 

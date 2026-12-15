@@ -124,25 +124,54 @@ def sign_post(url_path: str, ts_ms: int | None = None, secret: str=SIGN_SECRET, 
     sig = hashlib.sha256(f"{secret}{nonce}{url_path}{ts}".encode()).hexdigest()
     return sig, ts
 
+def _dart_str(value) -> str:
+    """`toString()` de un valor JSON en Dart (lo que la app une dentro de la firma)."""
+    if value is None:
+        return "null"
+    if isinstance(value, bool):
+        return "true" if value else "false"
+    return str(value)
+
+
+def sign_values(url_path: str, values: dict, ts_ms: int | None = None, secret: str=SIGN_SECRET,
+                nonce: str=SIGN_NONCE) -> tuple[str, int, str]:
+    """La firma de `EncryptUtils.headerSignature` CON valores (leída de la app el 24-11-2026).
+
+    Cuando la app manda parámetros (todo lo que no es un POST), la firma es
+    `SHA-256 hex(secret + nonce + url + timestamp + "[" + valores separados por "," + "]")`, en
+    el orden del mapa, y la cabecera `keys` lleva los nombres separados por ",". Devuelve
+    (firma, timestamp, keys). Sin valores es la firma de un POST y `keys` va vacía."""
+    sig, ts = sign_post(url_path, ts_ms, secret, nonce)
+    if not values:
+        return sig, ts, ""
+    base = f"{secret}{nonce}{url_path}{ts}[{','.join(_dart_str(v) for v in values.values())}]"
+    return hashlib.sha256(base.encode()).hexdigest(), ts, ",".join(values)
+
+
 DEPT_ID = "34"   # CountryArea.value() = prefijo de país (España=34, Italia=39, Francia=33...). VERIFICADO: 34.
 
 def headers_post(url_path: str, secret: str=SIGN_SECRET, nonce: str=SIGN_NONCE,
-                 dept_id: str=DEPT_ID, extra=None, ctx=None):
+                 dept_id: str=DEPT_ID, extra=None, ctx=None, values: dict | None = None):
     """Headers firmados para una POST. `ctx` (CoreCtx) proporciona los parámetros de región.
 
     Sin contexto se recurre a los valores por defecto del módulo — solo sirve al diagnóstico
     por línea de comandos. Home Assistant pasa siempre el contexto del vehículo, así dos
-    entradas con regiones distintas no se pisan entre sí."""
+    entradas con regiones distintas no se pisan entre sí.
+
+    `values` = el mapa que la app firma en un GET o un PUT (ver `sign_values`); entonces va
+    también la cabecera `keys`."""
     channel_id = ctx.channel_id if ctx is not None else CHANNEL_ID
     country_id = ctx.country_id if ctx is not None else COUNTRY_ID
     tenant = ctx.tenant_code if ctx is not None else TENANT_CODE
-    sig, ts = sign_post(url_path, secret=secret, nonce=nonce)
+    # la nube escribe sus mensajes y sus SMS en este idioma
+    language = getattr(ctx, "accept_language", None) or "it-IT"
+    sig, ts, keys = sign_values(url_path, values or {}, secret=secret, nonce=nonce)
     # Conjunto de headers COMPLETO como la app (http_config.dart headersJson + headerSignature).
     # Content-Type/Authorization son override del extraHeaderParams del builder del token.
     h = {
         "Accept": "application/json, text/plain, */*",
         "Content-Type": "application/x-www-form-urlencoded",
-        "Accept-Language": "it-IT",
+        "Accept-Language": language,
         "Accept-Encoding": "gzip, deflate",
         "agent": "android",
         "version": APP_VERSION,
@@ -160,6 +189,8 @@ def headers_post(url_path: str, secret: str=SIGN_SECRET, nonce: str=SIGN_NONCE,
         "nonce": nonce, "timestamp": str(ts), "url": url_path,
         "signature": sig,
     }
+    if keys:
+        h["keys"] = keys
     if extra:
         h.update(extra)
     return h
