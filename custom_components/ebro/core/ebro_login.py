@@ -107,7 +107,8 @@ def _oauth_post(params: dict, *, body: dict | None = None, area_code: str, host:
 
 def password_login(mobile: str, password: str, area_code: str = "34",
                    host: str = LOGIN_HOST, tenant_code: str = TENANT_CODE,
-                   app_version: str = APP_VERSION) -> tuple[bool, dict | str]:
+                   app_version: str = APP_VERSION,
+                   accept_language: str = "es-ES") -> tuple[bool, dict | str]:
     """Login teléfono+contraseña. `mobile` = solo el número; `area_code` ej. "34" (España).
     Devuelve (True, {access_token, refresh_token,...}) o (False, mensaje) si el servidor rechaza
     las credenciales. Lanza `LoginUnavailable` (o un error de red) cuando el servidor no ha
@@ -116,18 +117,19 @@ def password_login(mobile: str, password: str, area_code: str = "34",
         {"username": f"{area_code}_{mobile}", "grant_type": "password", "scope": "server"},
         body={"password": aes_encrypt_password(password)},
         area_code=area_code, host=host, error_key="key", tenant_code=tenant_code,
-        app_version=app_version)
+        app_version=app_version, accept_language=accept_language)
 
 
 def refresh_token(refresh_tok: str, area_code: str = "34",
                   host: str = LOGIN_HOST, tenant_code: str = TENANT_CODE,
-                  app_version: str = APP_VERSION) -> tuple[bool, dict | str]:
+                  app_version: str = APP_VERSION,
+                  accept_language: str = "es-ES") -> tuple[bool, dict | str]:
     """Renueva con el grant refresh_token (sin contraseña). Devuelve nuevo access+refresh.
     Es el mismo para todas las marcas, con su host, tenant, versión y `dept-id`."""
     return _oauth_post(
         {"grant_type": "refresh_token", "refresh_token": refresh_tok, "scope": "server"},
         area_code=area_code, host=host, error_key="error", tenant_code=tenant_code,
-        app_version=app_version)
+        app_version=app_version, accept_language=accept_language)
 
 
 # ───────────────────── login «de cuerpo» (Omoda/Jaecoo y Chery) ─────────────────────

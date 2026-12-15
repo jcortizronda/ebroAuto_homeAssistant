@@ -147,7 +147,8 @@ def _refresh_token_detail(ctx) -> tuple[bool, str]:
             ok_r, res = EL.refresh_token(
                 rt, area_code=getattr(ctx, "dept_id", "") or "34", host=ctx.bff,
                 tenant_code=ctx.tenant_code,
-                app_version=getattr(ctx, "app_version", "") or EL.APP_VERSION)
+                app_version=getattr(ctx, "app_version", "") or EL.APP_VERSION,
+                accept_language=getattr(ctx, "accept_language", "") or "es-ES")
         except Exception as err:
             return _refresh_outcome(ctx, False, f"red:{type(err).__name__}")
         if not ok_r:

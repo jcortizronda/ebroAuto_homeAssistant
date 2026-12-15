@@ -36,9 +36,9 @@ DEFAULT_TENANT_CODE = "3000010"          # tenant del login/BFF (legend). La tel
 # Documentado, pero NUNCA se ha mandado: las peticiones al TSP llevan `x-TenantId` vacío
 # (tsp_sign.auth_headers) y las órdenes ninguno. Ver brands.EBRO.tsp_tenant_id.
 DEFAULT_TSP_TENANT = "euebro"
-# `Accept-Language` de las peticiones al BFF: lo que decían todas hasta el 25-11-2026. La nube
-# escribe en ese idioma sus mensajes y los SMS (con it-IT, el SMS llegaba en italiano). Ningún
-# código compara esos textos.
+# `Accept-Language` de las peticiones al BFF cuando no se sabe el idioma (la integración pone el
+# de HA). La nube escribe en ese idioma sus mensajes y los SMS (con it-IT, el SMS llegaba en
+# italiano). Ningún código compara esos textos.
 DEFAULT_ACCEPT_LANGUAGE = "it-IT"
 
 

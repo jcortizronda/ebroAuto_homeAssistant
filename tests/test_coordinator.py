@@ -193,6 +193,11 @@ def test_el_antibloqueo_del_pin_es_uno_por_cuenta(hass: HomeAssistant, coordinat
     assert otro.lockout is ctx.lockout
 
 
+def test_la_nube_contesta_en_el_idioma_de_ha(hass: HomeAssistant, coordinator) -> None:
+    hass.config.language = "es"
+    assert coordinator._build_ctx().accept_language == "es-ES"
+
+
 def test_el_fichero_del_taskid_no_se_lee(coordinator) -> None:
     """Un taskId copiado a mano en un fichero se saltaría la comprobación del PIN."""
     import os

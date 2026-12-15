@@ -61,7 +61,7 @@ from .const import (
     DOMAIN,
 )
 from .core import brands
-from .vehicle.config import VehicleConfig, apply_brand_defaults, build_ctx
+from .vehicle.config import VehicleConfig, accept_language, apply_brand_defaults, build_ctx
 
 #: Clave de la sección plegable con los ajustes internos (hosts, puerto, canal).
 SECTION_ADVANCED = "avanzado"
@@ -89,6 +89,7 @@ def _flow_ctx(hass: HomeAssistant, data: dict, token_path: str | None = None):
     return build_ctx(
         VehicleConfig.from_flow_data(data),
         token_path=token_path or _pending_token_path(hass),
+        language=hass.config.language,
     )
 
 
@@ -103,7 +104,7 @@ class BrandEnvUnsupported(HomeAssistantError):
     que no es el de producción)."""
 
 
-def _default_env(data: dict) -> dict:
+def _default_env(hass: HomeAssistant, data: dict) -> dict:
     """Canal y país de una cuenta de una marca que los deja a la nube (Chery): `defaultEnv`.
 
     Como la app, ANTES del login. Devuelve los datos con `channel_id` y `country_id`; lanza
@@ -117,7 +118,7 @@ def _default_env(data: dict) -> dict:
         env = default_env.fetch(
             data[CONF_BFF], tenant_code=record.login_tenant_code, app_version=record.app_version,
             sign_secret=record.bff_sign_secret, sign_nonce=record.bff_sign_nonce,
-            dept_id=record.dept_id or area)
+            dept_id=record.dept_id or area, accept_language=accept_language(hass.config.language))
     except default_env.DefaultEnvError as err:
         raise CannotConnect(f"defaultEnv: {err}") from err
     if env["tsp_env"] not in ("", default_env.PRODUCTION_ENV):
@@ -139,9 +140,10 @@ def _password_login(hass: HomeAssistant, data: dict) -> tuple[bool, str]:
     phone = identifier.lstrip("+").replace(" ", "")
     area = (data.get(CONF_AREA_CODE) or DEFAULT_AREA_CODE).strip().lstrip("+")
     password = data.get(CONF_PASSWORD, "")
+    language = accept_language(hass.config.language)
     try:
         if record.login_form == "query":
-            ok, res = EL.password_login(phone, password, area_code=area)
+            ok, res = EL.password_login(phone, password, area_code=area, accept_language=language)
         else:
             login_type = "email" if "@" in identifier else "phone"
             if login_type not in record.login_types:
@@ -149,7 +151,8 @@ def _password_login(hass: HomeAssistant, data: dict) -> tuple[bool, str]:
             ok, res = EL.form_password_login(
                 identifier if login_type == "email" else phone, password, area,
                 login_type=login_type, host=data.get(CONF_BFF) or record.bff_host,
-                tenant_code=record.login_tenant_code, app_version=record.app_version)
+                tenant_code=record.login_tenant_code, app_version=record.app_version,
+                accept_language=language)
     except (OSError, requests.RequestException) as err:
         # `LoginUnavailable` es un ConnectionError (OSError)
         raise CannotConnect(str(err)) from err
@@ -266,7 +269,7 @@ class EbroConfigFlow(config_entries.ConfigFlow, domain=DOMAIN):
             try:
                 if brands.get(self._data.get(CONF_BRAND)).needs_default_env:
                     self._data = await self.hass.async_add_executor_job(
-                        _default_env, self._data)
+                        _default_env, self.hass, self._data)
                 ok, msg = await self.hass.async_add_executor_job(
                     _password_login, self.hass, self._data
                 )

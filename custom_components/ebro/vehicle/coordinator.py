@@ -713,7 +713,8 @@ class EbroCoordinator(DataUpdateCoordinator):
         sus coches: cada `checkPassword` fallido suma en el MISMO contador de Chery, así que con
         un contador por coche cada uno gastaba sus intentos por separado. Vive en `hass.data`
         para que sobreviva también a la recarga de una entrada."""
-        ctx = build_ctx(self.config, token_path=self.token_path, taskid_file=os.devnull)
+        ctx = build_ctx(self.config, token_path=self.token_path, taskid_file=os.devnull,
+                        language=self.hass.config.language)
         if ctx.tuserid:
             lockouts = self.hass.data.setdefault(DOMAIN, {}).setdefault(PIN_LOCKOUTS_KEY, {})
             ctx.state.lockout = lockouts.setdefault(ctx.tuserid, ctx.state.lockout)

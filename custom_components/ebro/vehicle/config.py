@@ -171,7 +171,30 @@ def apply_brand_defaults(data: dict[str, Any]) -> dict[str, Any]:
     return out
 
 
-def build_ctx(config: VehicleConfig, *, token_path: str, taskid_file: str = ""):
+# Región cuando el idioma de HA no la lleva («es» → «es-ES»); sin entrada aquí, la del propio
+# idioma («it» → «it-IT»).
+_LANGUAGE_REGION = {
+    "ca": "ES", "cs": "CZ", "da": "DK", "el": "GR", "en": "GB", "eu": "ES", "gl": "ES",
+    "nb": "NO", "sv": "SE", "uk": "UA", "zh-Hans": "CN", "zh-Hant": "TW",
+}
+
+
+def accept_language(language: str | None) -> str:
+    """Idioma de Home Assistant (`hass.config.language`) → `Accept-Language` como la app
+    («es» → «es-ES», «pt-BR» tal cual). Sin idioma, el de siempre."""
+    from ..core.context import DEFAULT_ACCEPT_LANGUAGE
+
+    if not language:
+        return DEFAULT_ACCEPT_LANGUAGE
+    idioma, _, region = language.partition("-")
+    if len(region) == 2:
+        return f"{idioma.lower()}-{region.upper()}"
+    region = _LANGUAGE_REGION.get(language) or _LANGUAGE_REGION.get(idioma) or idioma.upper()
+    return f"{idioma.lower()}-{region}"
+
+
+def build_ctx(config: VehicleConfig, *, token_path: str, taskid_file: str = "",
+              language: str | None = None):
     """El ÚNICO sitio donde se construye un `CoreCtx`.
 
     Las rutas van aparte porque son lo único que difiere entre el alta y el runtime: durante el
@@ -193,6 +216,7 @@ def build_ctx(config: VehicleConfig, *, token_path: str, taskid_file: str = ""):
         "bff": config.bff,
         "channel_id": config.channel_id,
         "mint_taskid": config.mint_taskid,
+        "accept_language": accept_language(language),
     }
     # Ebro: exactamente el contexto de siempre (sus constantes son los valores por defecto de
     # core/). Otra marca: las constantes de su registro, con los servidores y el canal que tenga

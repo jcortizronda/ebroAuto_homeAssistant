@@ -22,7 +22,12 @@ from custom_components.ebro.const import (
     DEFAULTS,
 )
 from custom_components.ebro.core import tsp_sign
-from custom_components.ebro.vehicle.config import CORE_DIR, VehicleConfig, build_ctx
+from custom_components.ebro.vehicle.config import (
+    CORE_DIR,
+    VehicleConfig,
+    accept_language,
+    build_ctx,
+)
 
 from .const import ENTRY_DATA, TEST_VIN
 
@@ -166,3 +171,26 @@ def test_con_chery_el_canal_lo_pone_la_nube() -> None:
     ctx = build_ctx(VehicleConfig.from_flow_data({**datos, "channel_id": "5", "country_id": "7"}),
                     token_path="/t")
     assert (ctx.channel_id, ctx.country_id, ctx.brand) == ("5", "7", "chery")
+
+
+@pytest.mark.parametrize(
+    ("language", "expected"),
+    [
+        pytest.param("es", "es-ES", id="solo_idioma"),
+        pytest.param("en", "en-GB", id="ingles_britanico"),
+        pytest.param("ca", "ca-ES", id="region_de_la_tabla"),
+        pytest.param("pt-BR", "pt-BR", id="con_region"),
+        pytest.param("en-gb", "en-GB", id="region_en_minusculas"),
+        pytest.param("zh-Hans", "zh-CN", id="escritura"),
+        pytest.param(None, "it-IT", id="sin_idioma"),
+    ],
+)
+def test_accept_language_sale_del_idioma_de_ha(language: str | None, expected: str) -> None:
+    assert accept_language(language) == expected
+
+
+def test_el_contexto_lleva_el_idioma_de_ha() -> None:
+    config = VehicleConfig.from_entry(MockConfigEntry(domain="ebro", data=ENTRY_DATA))
+    assert build_ctx(config, token_path="/t", language="es").accept_language == "es-ES"
+    # sin idioma, el de siempre: los goldens se calculan así
+    assert build_ctx(config, token_path="/t").accept_language == "it-IT"

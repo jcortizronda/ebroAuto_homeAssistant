@@ -421,14 +421,16 @@ Del traspaso de EVbro (12-2026), útil si se amplía la integración:
   un S900; un S700 paró sola a las 00:00 UTC una carga programada que cruzaba la medianoche UTC.
 - **Temperaturas de relleno**: −40 (y 87 dentro del coche) son «sin dato»; ya se filtran en los
   neumáticos.
-- `accept_language` queda en `it-IT` (lo de siempre). Ponerle el idioma de HA haría que la nube
-  escribiera sus mensajes en él; no se ha hecho porque nada los enseña.
+- `Accept-Language` sale del idioma de Home Assistant (`vehicle/config.accept_language`: «es» →
+  «es-ES»), como hace la app con el del móvil. Hasta el 12-2026 iba fijo en `it-IT` (y `es-ES` en
+  el login). Solo cambia el idioma de los textos de la nube (mensajes de error, SMS); ningún
+  código los compara. Qué idiomas admite la nube no se ha comprobado.
 
 ## Trabajar aquí
 
 ```bash
 cd my_develops/ebroAuto_homeAssistant
-.venv-test/bin/pytest tests/ -n 4          # 911 tests, 290 snapshots
+.venv-test/bin/pytest tests/ -n 4          # 920 tests, 290 snapshots
 .venv-test/bin/ruff check custom_components tests
 ```
 
