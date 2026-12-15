@@ -467,6 +467,58 @@
     'state': 'on',
   })
 # ---
+# name: test_entities[switch.ebro_0001_desempanar_parabrisas-entry]
+  EntityRegistryEntrySnapshot({
+    'aliases': list([
+      None,
+    ]),
+    'area_id': None,
+    'capabilities': None,
+    'config_entry_id': <ANY>,
+    'config_subentry_id': <ANY>,
+    'device_class': None,
+    'device_id': <ANY>,
+    'disabled_by': None,
+    'domain': 'switch',
+    'entity_category': None,
+    'entity_id': 'switch.ebro_0001_desempanar_parabrisas',
+    'has_entity_name': True,
+    'hidden_by': None,
+    'icon': None,
+    'id': <ANY>,
+    'labels': set({
+    }),
+    'name': None,
+    'object_id_base': None,
+    'options': dict({
+    }),
+    'original_device_class': <SwitchDeviceClass.SWITCH: 'switch'>,
+    'original_icon': 'mdi:car-defrost-front',
+    'original_name': 'Desempañar parabrisas',
+    'platform': 'ebro',
+    'previous_unique_id': None,
+    'suggested_object_id': 'ebro_0001_desempanar_parabrisas',
+    'supported_features': 0,
+    'translation_key': 'desempanar_parabrisas',
+    'unique_id': 'LSJA0000000000001_fWinHeatingState',
+    'unit_of_measurement': None,
+  })
+# ---
+# name: test_entities[switch.ebro_0001_desempanar_parabrisas-state]
+  StateSnapshot({
+    'attributes': ReadOnlyDict({
+      <EntityStateAttribute.DEVICE_CLASS: 'device_class'>: 'switch',
+      <EntityStateAttribute.FRIENDLY_NAME: 'friendly_name'>: 'Ebro S900 Desempañar parabrisas',
+      <EntityStateAttribute.ICON: 'icon'>: 'mdi:car-defrost-front',
+    }),
+    'context': <ANY>,
+    'entity_id': 'switch.ebro_0001_desempanar_parabrisas',
+    'last_changed': <ANY>,
+    'last_reported': <ANY>,
+    'last_updated': <ANY>,
+    'state': 'off',
+  })
+# ---
 # name: test_entities[switch.ebro_0001_limitar_carga_al_porcentaje-entry]
   EntityRegistryEntrySnapshot({
     'aliases': list([
@@ -565,6 +617,110 @@
     }),
     'context': <ANY>,
     'entity_id': 'switch.ebro_0001_parabrisas_termico',
+    'last_changed': <ANY>,
+    'last_reported': <ANY>,
+    'last_updated': <ANY>,
+    'state': 'off',
+  })
+# ---
+# name: test_entities[switch.ebro_0001_purificador_de_aire-entry]
+  EntityRegistryEntrySnapshot({
+    'aliases': list([
+      None,
+    ]),
+    'area_id': None,
+    'capabilities': None,
+    'config_entry_id': <ANY>,
+    'config_subentry_id': <ANY>,
+    'device_class': None,
+    'device_id': <ANY>,
+    'disabled_by': None,
+    'domain': 'switch',
+    'entity_category': None,
+    'entity_id': 'switch.ebro_0001_purificador_de_aire',
+    'has_entity_name': True,
+    'hidden_by': None,
+    'icon': None,
+    'id': <ANY>,
+    'labels': set({
+    }),
+    'name': None,
+    'object_id_base': None,
+    'options': dict({
+    }),
+    'original_device_class': <SwitchDeviceClass.SWITCH: 'switch'>,
+    'original_icon': 'mdi:air-purifier',
+    'original_name': 'Purificador de aire',
+    'platform': 'ebro',
+    'previous_unique_id': None,
+    'suggested_object_id': 'ebro_0001_purificador_de_aire',
+    'supported_features': 0,
+    'translation_key': 'purificador_de_aire',
+    'unique_id': 'LSJA0000000000001_airPurification',
+    'unit_of_measurement': None,
+  })
+# ---
+# name: test_entities[switch.ebro_0001_purificador_de_aire-state]
+  StateSnapshot({
+    'attributes': ReadOnlyDict({
+      <EntityStateAttribute.DEVICE_CLASS: 'device_class'>: 'switch',
+      <EntityStateAttribute.FRIENDLY_NAME: 'friendly_name'>: 'Ebro S900 Purificador de aire',
+      <EntityStateAttribute.ICON: 'icon'>: 'mdi:air-purifier',
+    }),
+    'context': <ANY>,
+    'entity_id': 'switch.ebro_0001_purificador_de_aire',
+    'last_changed': <ANY>,
+    'last_reported': <ANY>,
+    'last_updated': <ANY>,
+    'state': 'off',
+  })
+# ---
+# name: test_entities[switch.ebro_0001_salida_programada-entry]
+  EntityRegistryEntrySnapshot({
+    'aliases': list([
+      None,
+    ]),
+    'area_id': None,
+    'capabilities': None,
+    'config_entry_id': <ANY>,
+    'config_subentry_id': <ANY>,
+    'device_class': None,
+    'device_id': <ANY>,
+    'disabled_by': None,
+    'domain': 'switch',
+    'entity_category': None,
+    'entity_id': 'switch.ebro_0001_salida_programada',
+    'has_entity_name': True,
+    'hidden_by': None,
+    'icon': None,
+    'id': <ANY>,
+    'labels': set({
+    }),
+    'name': None,
+    'object_id_base': None,
+    'options': dict({
+    }),
+    'original_device_class': <SwitchDeviceClass.SWITCH: 'switch'>,
+    'original_icon': 'mdi:car-clock',
+    'original_name': 'Salida programada',
+    'platform': 'ebro',
+    'previous_unique_id': None,
+    'suggested_object_id': 'ebro_0001_salida_programada',
+    'supported_features': 0,
+    'translation_key': 'salida_programada',
+    'unique_id': 'LSJA0000000000001_salida_programada',
+    'unit_of_measurement': None,
+  })
+# ---
+# name: test_entities[switch.ebro_0001_salida_programada-state]
+  StateSnapshot({
+    'attributes': ReadOnlyDict({
+      <EntityStateAttribute.DEVICE_CLASS: 'device_class'>: 'switch',
+      <EntityStateAttribute.FRIENDLY_NAME: 'friendly_name'>: 'Ebro S900 Salida programada',
+      <EntityStateAttribute.ICON: 'icon'>: 'mdi:car-clock',
+    }),
+    'context': <ANY>,
+    'entity_id': 'switch.ebro_0001_salida_programada',
     'last_changed': <ANY>,
     'last_reported': <ANY>,
     'last_updated': <ANY>,

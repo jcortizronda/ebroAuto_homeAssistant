@@ -200,6 +200,53 @@ def test_el_fichero_del_taskid_no_se_lee(coordinator) -> None:
     assert coordinator.ctx.taskid_file == os.devnull
 
 
+async def test_los_permisos_se_guardan_y_solo_recargan_si_cambian_las_entidades(
+    hass: HomeAssistant, coordinator, mock_core
+) -> None:
+    entry = coordinator.entry
+    assert coordinator.denied_permissions is None
+
+    with patch.object(hass.config_entries, "async_schedule_reload") as reload:
+        # algo denegado que no quita ninguna orden: se guarda, sin recargar
+        mock_core["query_denied"].return_value = frozenset({4011})
+        await coordinator.async_refresh_permissions()
+        assert entry.data["denied_permissions"] == [4011]
+        reload.assert_not_called()
+
+        # ahora sobra el volante: hay que recargar para no crear su interruptor
+        mock_core["query_denied"].return_value = frozenset({4011, 208})
+        await coordinator.async_refresh_permissions()
+        assert coordinator.denied_permissions == frozenset({4011, 208})
+        reload.assert_called_once_with(entry.entry_id)
+
+        # una lectura ilegible o fallida deja lo que había
+        mock_core["query_denied"].return_value = None
+        await coordinator.async_refresh_permissions()
+        mock_core["query_denied"].side_effect = OSError("sin red")
+        await coordinator.async_refresh_permissions()
+        assert coordinator.denied_permissions == frozenset({4011, 208})
+        reload.assert_called_once()
+
+
+async def test_una_orden_que_la_nube_niega_no_se_envia(
+    hass: HomeAssistant, coordinator, mock_core
+) -> None:
+    hass.config_entries.async_update_entry(
+        coordinator.entry, data={**coordinator.entry.data, "denied_permissions": [208]}
+    )
+    with pytest.raises(HomeAssistantError, match="no tiene esa función"):
+        await coordinator.async_send_command("volante_caliente")
+    mock_core["commands_send"].assert_not_called()
+    # y la cola queda libre para la siguiente
+    assert not coordinator._cmd_gate.locked()
+
+
+def test_el_refresco_de_permisos_vive_en_el_registro_de_timers(coordinator) -> None:
+    from custom_components.ebro.vehicle.timers import PERMISSIONS
+
+    assert coordinator.timers.is_armed(PERMISSIONS)
+
+
 def test_is_hv_on_por_velocidad(coordinator) -> None:
     """Red de seguridad verificada en vivo: 38 km/h con `engineState=0` y `hVoltageState=1`."""
     coordinator.data = {

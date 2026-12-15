@@ -1,4 +1,5 @@
-"""Switch: confort (desempañadores, volante, asientos) + carga programada + alarma.
+"""Switch: confort (desempañadores, volante, asientos, purificador) + carga y salida
+programadas + alarma.
 
 Cada interruptor fusiona el estado de solo lectura (un campo de telemetría 5A02) con los
 dos comandos ON/OFF del catálogo en una sola card: ON = función activada (desempañadores/
@@ -64,6 +65,19 @@ _COMFORT: list[tuple[str, str, str, str]] = [
      "asiento_tras_der_ventilacion", "mdi:car-seat-cooler"),
 ]
 
+# Purificador y desempañado del parabrisas CON AIRE: campos de la orden del clima, con su pareja
+# ON/OFF propia en el catálogo (`*_on`/`*_off`). Los dos ENCIENDEN el clima y el OFF lo deja
+# encendido; mandan la temperatura fijada en el coche (`coordinator.air_command_params`).
+# Hasta el traspaso de EVbro (12-2026) eran dos sensores binarios de solo lectura, «Purificación
+# de aire» y «Calefacción del parabrisas» — este último era en realidad el desempañado.
+# (nombre visible, campo 5A02, orden ON, orden OFF, icono)
+_AIR: list[tuple[str, str, str, str, str]] = [
+    ("Purificador de aire", "airPurification", "purificador_on", "purificador_off",
+     "mdi:air-purifier"),
+    ("Desempañar parabrisas", "fWinHeatingState", "desempanar_on", "desempanar_off",
+     "mdi:car-defrost-front"),
+]
+
 # Parejas calor/ventilación que se excluyen mutuamente: encender una apaga la otra del lado del
 # coche (verificado en telemetría), así que el estado optimista debe reflejarlo ya. Se declaran
 # por CAMPO, que es lo que identifica al interruptor sin depender del orden de la tabla.
@@ -82,14 +96,26 @@ async def async_setup_entry(
     # NB: el clima YA NO está aquí → es una entidad climate (climate.py) con temperatura
     # ajustable. La carga INMEDIATA tampoco: este coche responde A00084 «comando no permitido»
     # a chargeStartStopControl. La carga PROGRAMADA (chargeAppointControl) sí funciona.
+    #
+    # Las funciones que la nube SABE que este coche no tiene (permisos, ver core/permissions.py)
+    # no se crean: con la lista desconocida se crean todas.
     comfort = {field_name: EbroComfortSwitch(coord, name, field_name, command, icon)
-               for name, field_name, command, icon in _COMFORT}
+               for name, field_name, command, icon in _COMFORT
+               if not coord.unsupported(command)}
     for heat, vent in _EXCLUSIVE_PAIRS:
-        comfort[heat].pair_with(comfort[vent])
+        if heat in comfort and vent in comfort:
+            comfort[heat].pair_with(comfort[vent])
+    air = [EbroComfortSwitch(coord, name, field_name, on_cmd, icon, off_command=off_cmd,
+                             params=coord.air_command_params)
+           for name, field_name, on_cmd, off_cmd, icon in _AIR
+           if not coord.unsupported(on_cmd)]
+    departure = [] if coord.unsupported("salida_prog_on") else [EbroDepartureSwitch(coord)]
 
     add([
         EbroScheduledChargeSwitch(coord),
+        *departure,
         *comfort.values(),
+        *air,
         EbroTheftAlarmSwitch(coord),
         EbroPollingSwitch(coord),
         EbroChargeLimitSwitch(coord),
@@ -106,12 +132,16 @@ class EbroComfortSwitch(EbroOptimisticMixin, EbroRestoreStateMixin, EbroEntity, 
 
     _attr_device_class = SwitchDeviceClass.SWITCH
 
-    def __init__(self, coord, name: str, field_name: str, command: str, icon: str) -> None:
+    def __init__(self, coord, name: str, field_name: str, command: str, icon: str, *,
+                 off_command: str | None = None, params=None) -> None:
         # El sufijo del unique_id es el CAMPO: es estable y no depende del nombre visible.
         super().__init__(coord, f"Ebro {name}", field_name, entity_id_format=ENTITY_ID_FORMAT)
         self._field = field_name
         self._on_cmd = command
-        self._off_cmd = f"{command}_off"   # convención del catálogo, sin excepciones
+        # convención del catálogo (`<orden>_off`) salvo las parejas del clima (`*_on`/`*_off`)
+        self._off_cmd = off_command or f"{command}_off"
+        #: callable → `params` del envío (las órdenes del clima llevan la temperatura del coche)
+        self._params = params
         self._attr_icon = icon
         self._exclusive: EbroComfortSwitch | None = None
 
@@ -137,10 +167,48 @@ class EbroComfortSwitch(EbroOptimisticMixin, EbroRestoreStateMixin, EbroEntity, 
         # exclusión mutua: encender este apaga de inmediato el gemelo (ej. ventilación↔calor)
         if self._exclusive is not None:
             self._exclusive._set_optimistic(False)
-        await self._run_command(self._on_cmd, True)
+        await self._run_command(self._on_cmd, True, self._params() if self._params else None)
 
     async def async_turn_off(self, **kwargs) -> None:
-        await self._run_command(self._off_cmd, False)
+        await self._run_command(self._off_cmd, False, self._params() if self._params else None)
+
+
+class EbroDepartureSwitch(EbroOptimisticMixin, EbroRestoreStateMixin, EbroEntity, SwitchEntity,
+                          RestoreEntity):
+    """Salida programada on/off (appointmentTravel): prepara la batería para la hora de salida.
+
+    Al encender manda la hora de la entidad «Hora de salida», todos los días; al apagar, los
+    interruptores a 0. El estado real se lee con `travelQuery` junto a cada sonda
+    (`coordinator.data["departure_schedule"]`), así que un cambio hecho desde la app oficial
+    también se ve aquí."""
+
+    _attr_device_class = SwitchDeviceClass.SWITCH
+    _attr_icon = "mdi:car-clock"
+
+    def __init__(self, coord) -> None:
+        super().__init__(coord, "Ebro Salida programada", "salida_programada",
+                         entity_id_format=ENTITY_ID_FORMAT)
+
+    def _live_on(self) -> bool | None:
+        salida = self.coordinator.data.get("departure_schedule")
+        return None if salida is None else salida.enabled
+
+    @property
+    def is_on(self) -> bool:
+        return bool(self._resolved(self._live_on()))
+
+    async def async_turn_on(self, **kwargs) -> None:
+        await self._run_with(True)
+
+    async def async_turn_off(self, **kwargs) -> None:
+        await self._run_with(False)
+
+    async def _run_with(self, enabled: bool) -> None:
+        from .vehicle.departure import build_departure
+
+        await self._run_command(
+            "salida_prog_on" if enabled else "salida_prog_off", enabled,
+            build_departure(self.coordinator.preferences.departure_minutes, enabled))
 
 
 class EbroScheduledChargeSwitch(EbroOptimisticMixin, EbroRestoreStateMixin, EbroEntity,

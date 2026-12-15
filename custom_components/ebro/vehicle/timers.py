@@ -36,6 +36,7 @@ KEEPALIVE = "keepalive"          # refresco periódico de la sesión (token)
 HV_POLL = "hv_poll"              # sondeo del canal realtime, al ritmo que marca el estado
 STARTUP_PROBE = "startup_probe"  # sonda de una vez ~15s tras el arranque (siembra el seguimiento)
 AWAKE = "awake_expiry"           # vencimiento del estado «coche despierto» (sin contacto con la nube)
+PERMISSIONS = "permissions"      # relectura diaria de los permisos de la cuenta sobre el coche (BFF)
 
 # NB: existieron un `POLL` (sondeo periódico fijo) y un `DRIVE_WATCH` (latido de marcha) que
 # ningún camino armaba ya — el sondeo dejó de ser periódico para pasar a depender del estado

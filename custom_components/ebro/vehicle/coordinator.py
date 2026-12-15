@@ -8,13 +8,14 @@ leen de aquí. Comandos/despertar/sonda/sesión se delegan al "núcleo de protoc
 from __future__ import annotations
 
 import asyncio
+from datetime import timedelta
 import logging
 import os
 import time
 
 from homeassistant.core import HomeAssistant, callback
 from homeassistant.exceptions import HomeAssistantError
-from homeassistant.helpers.event import async_call_later
+from homeassistant.helpers.event import async_call_later, async_track_time_interval
 from homeassistant.helpers.update_coordinator import DataUpdateCoordinator
 from homeassistant.util import dt as dt_util
 
@@ -29,6 +30,7 @@ from ..const import (
     CONF_POLL_PARKED,
     CONF_POLL_PLUGGED,
     CONF_VEHICLE_NAME,
+    DATA_DENIED_PERMISSIONS,
     DATA_VEHICLE_BRAND,
     DATA_VEHICLE_FIELDS,
     DATA_VEHICLE_FLAGS,
@@ -36,6 +38,7 @@ from ..const import (
     DATA_VEHICLE_PROBE_VERSION,
     DATA_VEHICLE_SOURCE,
     DEFAULT_AWAKE_WINDOW,
+    DEFAULT_CLIMA_DURATION_MIN,
     DEFAULT_PLUGGED_WAIT_MAX_MIN,
     DEFAULT_POLL_CHARGING_MIN,
     DEFAULT_POLL_MOVING_IDLE_MIN,
@@ -44,13 +47,14 @@ from ..const import (
     DEFAULT_POLL_PLUGGED_MIN,
     DOMAIN,
     HV_WAIT_ATTEMPTS,
+    PERMISSIONS_REFRESH_S,
     POLL_WAKE_WAIT,
     VEHICLE_BRAND,
     VEHICLE_PROBE_VERSION,
 )
-from ..helpers import fast_gun_on, field_on, realtime, to_float, truncate_status
+from ..helpers import fast_gun_on, field, field_on, realtime, to_float, truncate_status
 from ..models import ChargePreferences, EbroConfigEntry
-from . import certificates, charging
+from . import certificates, charging, departure
 from .config import VehicleConfig, build_ctx
 from .monitor import DiagMonitor
 from .mqtt_client import EbroMqttClient, MqttConfig
@@ -68,6 +72,7 @@ from .telemetry import (
 )
 from .timers import (
     AWAKE,
+    PERMISSIONS,
     TimerRegistry,
 )
 
@@ -162,6 +167,7 @@ class EbroCoordinator(DataUpdateCoordinator):
                      "awake": False, "car_connected": False,
                      "car_subscribed": None, "car_subscribe_detail": None,
                      "charge_schedule": None,
+                     "departure_schedule": None,
                      "car_topic": None,
                      "session_ok": None, "session_detail": "",
                      # — sensores de diagnóstico —
@@ -271,6 +277,15 @@ class EbroCoordinator(DataUpdateCoordinator):
         await self._diag_monitor.async_setup()
 
     # ───────────────── sesión (delegada en SessionManager) ─────────────────
+    @callback
+    def async_start_permissions_refresh(self) -> None:
+        """Lee los permisos ahora (en segundo plano) y luego una vez al día. Una llamada al BFF:
+        no despierta el coche. El timer vive en el registro, así que el apagado lo cancela."""
+        self.hass.async_create_background_task(
+            self.async_refresh_permissions(), f"{DOMAIN}_permissions")
+        self.timers.arm(PERMISSIONS, lambda: async_track_time_interval(
+            self.hass, self.async_refresh_permissions, timedelta(seconds=PERMISSIONS_REFRESH_S)))
+
     def async_start_keepalive(self) -> None:
         """Arranca el refresco periódico de sesión. Ver `session_manager.SessionManager`."""
         self.session.start_keepalive()
@@ -413,6 +428,7 @@ class EbroCoordinator(DataUpdateCoordinator):
         # tres que la sonda ya hace, y solo cuando la sonda corre — que es lo que el usuario
         # controla con el interruptor y con los intervalos.
         await self.async_refresh_charge_schedule()
+        await self.async_refresh_departure_schedule()
         self.polling.schedule_next()
 
     def _connect_car(self) -> None:
@@ -672,6 +688,12 @@ class EbroCoordinator(DataUpdateCoordinator):
                 translation_domain=DOMAIN,
                 translation_key="car_busy",
             ) from err
+        if self.unsupported(key):
+            # una orden que la nube SABE que este coche no tiene no se envía (sus entidades no
+            # se crean; esto cubre servicios y llamadas directas)
+            self._cmd_gate.release()
+            raise HomeAssistantError(
+                f"La nube de Ebro dice que este coche no tiene esa función ({key}).")
         t0 = time.monotonic()
         try:
             res = await self.hass.async_add_executor_job(self._send_command, key, params)
@@ -714,8 +736,95 @@ class EbroCoordinator(DataUpdateCoordinator):
             msgs.append(str(m))
             publish(m)
 
-        CMD.send(self.ctx, key, emit=emit, params=params)
+        CMD.send(self.ctx, key, emit=emit, params=params, denied=self.denied_permissions)
         return msgs[-1] if msgs else "enviado"
+
+    def air_command_params(self) -> dict:
+        """`temperature` y `times` para el purificador y el desempañado.
+
+        Las dos órdenes son campos de `airControl` y ENCIENDEN el clima: la app manda la
+        temperatura que el coche tiene fijada (`frontSetTempLeft`), porque otra cambiaría la del
+        clima. En grados enteros, como EVbro desde el 05-12-2026: el coche devuelve en la
+        consigna el medio grado pedido (20,5…) pero trabaja con el entero de abajo. Sin lectura
+        del coche, la temperatura por defecto del clima."""
+        from ..climate import DEFAULT_TEMP, MAX_TEMP, MIN_TEMP
+
+        fijada = to_float(field(self.data, "frontSetTempLeft"))
+        grados = int(fijada) if fijada is not None and MIN_TEMP <= fijada <= MAX_TEMP else int(DEFAULT_TEMP)
+        duracion = int(self.preferences.clima_duration or DEFAULT_CLIMA_DURATION_MIN)
+        return {"temperature": f"{grados}.0", "times": str(duracion)}
+
+    # ───────────────── permisos de la cuenta sobre el coche ─────────────────
+    @property
+    def denied_permissions(self) -> frozenset[int] | None:
+        """Lo que la nube deniega a este coche (`core/permissions.py`), o None si no se sabe.
+
+        Sale de la entrada, no de una consulta en el arranque: las entidades se crean con lo
+        que había, y la consulta (en segundo plano y cada día) solo recarga si cambia QUÉ
+        entidades sobran."""
+        stored = self.entry.data.get(DATA_DENIED_PERMISSIONS)
+        return frozenset(int(i) for i in stored) if isinstance(stored, list) else None
+
+    def unsupported(self, key: str) -> bool:
+        """La nube SABE que este coche no tiene esta orden. Sin lista, nada lo es (falla abierto:
+        ocultar un mando que funciona por una suposición sería peor que dejar que la nube diga
+        A00084)."""
+        from ..core import permissions
+
+        return permissions.unsupported(key, self.denied_permissions)
+
+    async def async_refresh_permissions(self, _now=None) -> None:
+        """Relee `queryVehicleAuthority` y lo guarda en la entrada. Best-effort: un fallo deja
+        lo que había y nunca hace fallar una lectura ni una orden."""
+        from ..core import catalog, permissions
+
+        try:
+            denied = await self.hass.async_add_executor_job(self._query_denied)
+        except Exception as err:   # best-effort: lo que había sigue valiendo
+            _LOGGER.debug("[permisos] no se pudieron leer: %s", err)
+            return
+        if denied is None:
+            _LOGGER.debug("[permisos] respuesta ilegible; se conserva lo que había")
+            return
+        anterior = self.denied_permissions
+        if anterior == denied:
+            return
+        sobraban = permissions.unsupported_commands(catalog.CMD_MAP, anterior)
+        sobran = permissions.unsupported_commands(catalog.CMD_MAP, denied)
+        _LOGGER.debug("[permisos] %s denegados; órdenes que este coche no tiene: %s",
+                      len(denied), sobran)
+        self.hass.config_entries.async_update_entry(
+            self.entry, data={**self.entry.data, DATA_DENIED_PERMISSIONS: sorted(denied)})
+        if sobran != sobraban:
+            # cambian las entidades que hay que crear: solo una recarga lo refleja
+            self.hass.config_entries.async_schedule_reload(self.entry.entry_id)
+
+    def _query_denied(self):
+        from ..core import permissions, wake
+
+        wake._bff_login(self.ctx)
+        return permissions.query_denied(self.ctx)
+
+    async def async_refresh_departure_schedule(self) -> None:
+        """Relee la salida programada del coche y la publica. Best-effort, como la de carga."""
+        payload = await self.hass.async_add_executor_job(self._query_departure_schedule)
+        salida = departure.parse_departure(payload)
+        if salida is not None:
+            self._update({"departure_schedule": salida})
+
+    def _query_departure_schedule(self):
+        from ..core import commands as CMD
+        try:
+            return CMD.query_departure_schedule(self.ctx)
+        except Exception as err:
+            _LOGGER.debug("[salida] no se pudo leer la salida programada del coche: %s", err)
+            return None
+
+    async def async_apply_departure(self, enabled: bool) -> None:
+        """Manda la salida programada con la hora actual (entidad «Hora de salida»)."""
+        await self.async_send_command(
+            "salida_prog_on" if enabled else "salida_prog_off",
+            departure.build_departure(self.preferences.departure_minutes, enabled))
 
     async def async_refresh_charge_schedule(self) -> None:
         """Relee la programación de carga del coche y la publica.

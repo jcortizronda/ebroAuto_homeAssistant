@@ -52,6 +52,11 @@ DATA_VEHICLE_FLAGS = "vehicle_flags"
 #: Resultado: se ampliaba lo que se recogía, el usuario actualizaba, y seguía viendo los datos
 #: viejos — tres veces seguidas, con una ida y vuelta de depuración cada una.
 DATA_VEHICLE_PROBE_VERSION = "vehicle_probe_version"
+#: Ids de permiso que la nube DENIEGA a esta cuenta sobre este coche (`queryVehicleAuthority`,
+#: ver `core/permissions.py`), ordenados. Ausente = desconocido: no se oculta nada.
+DATA_DENIED_PERMISSIONS = "denied_permissions"
+#: Cada cuánto se relee esa lista. Es una llamada al BFF: no despierta el coche.
+PERMISSIONS_REFRESH_S = 24 * 3600
 VEHICLE_PROBE_VERSION = 2
 # valor por defecto cuando el modelo aún no se conoce
 DEFAULT_VEHICLE_NAME = "Ebro Auto"
@@ -161,6 +166,7 @@ DEFAULT_CLIMA_DURATION_MIN = 15
 # minutos de duración). Los usan la entidad `time` que los deja fijar y el coordinator, que
 # necesita un valor válido incluso antes de que esa entidad se haya añadido.
 DEFAULT_CHARGE_START_MIN = 8 * 60      # 08:00
+DEFAULT_DEPARTURE_MIN = 8 * 60          # 08:00, hora de la salida programada
 DEFAULT_CHARGE_DURATION_MIN = 6 * 60   # 6 h
 
 # El coche exige una duración MÍNIMA de 1 h en el plan de carga (una menor da code 89).
@@ -217,6 +223,8 @@ HV_WAIT_ATTEMPTS = 6
 FIELDS_AS_RICH_ENTITY = {
     "doorLock", "frontHVACState", "trunkDoor", "sunroofState",
     "frontWindshieldHeat", "rWinHeatingState", "steerWheelHeating",
+    # purificador y desempañado con aire: interruptores (switch._AIR)
+    "airPurification", "fWinHeatingState",
     "dSeatHeatingState", "dSeatVentilateState",
     # asiento del pasajero
     "pSeatHeatingState", "pSeatVentilateState",
@@ -233,6 +241,10 @@ COMMANDS_AS_RICH_ENTITY = {
     "clima_on", "clima_off",
     # carga EV: interruptores dedicados (switch.py) → sin botones sueltos.
     "carga_iniciar", "carga_detener", "carga_prog_on", "carga_prog_off",
+    # salida programada: interruptor + hora (switch.EbroDepartureSwitch, time.py)
+    "salida_prog_on", "salida_prog_off",
+    # purificador y desempañado con aire: interruptores (switch._AIR)
+    "purificador_on", "purificador_off", "desempanar_on", "desempanar_off",
     # NB: los macros clima "todo" (clima_enfriar_*/clima_calentar_*) se eliminaron: A00084 en este coche.
     # alarma antirrobo: interruptor dedicado (EbroTheftAlarmSwitch) → sin botones on/off separados.
     "alarma_on", "alarma_off",

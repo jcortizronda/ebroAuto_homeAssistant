@@ -42,9 +42,11 @@ SENSORS = [
     {"key": "sunroofState",   "name": "Techo solar",      "comp": "binary_sensor", "dclass": "window", "kind": "open"},
     {"key": "sunshadeState",  "name": "Cortina del techo",       "comp": "binary_sensor", "dclass": "window", "kind": "open", "diag": True},
     {"key": "frontHVACState", "name": "Climatización",               "comp": "binary_sensor", "dclass": "running","kind": "onoff"},
-    {"key": "airPurification","name": "Purificación de aire",  "comp": "binary_sensor", "dclass": "running","kind": "onoff"},
+    {"key": "airPurification","name": "Purificador de aire",  "comp": "binary_sensor", "dclass": "running","kind": "onoff"},
     {"key": "frontWindshieldHeat", "name": "Parabrisas térmico", "comp": "binary_sensor", "dclass": "running", "kind": "onoff"},
-    {"key": "fWinHeatingState","name": "Calefacción del parabrisas", "comp": "binary_sensor", "dclass": "running", "kind": "onoff", "diag": True},
+    # fWinHeatingState = el desempañado CON AIRE (frontDefrosting de airControl); hasta el
+    # traspaso de EVbro (12-2026) se llamaba aquí «Calefacción del parabrisas»
+    {"key": "fWinHeatingState","name": "Desempañar parabrisas", "comp": "binary_sensor", "dclass": "running", "kind": "onoff", "diag": True},
     {"key": "rWinHeatingState","name": "Calefacción de la luneta",    "comp": "binary_sensor", "dclass": "running", "kind": "onoff"},
     {"key": "steerWheelHeating","name": "Calefacción del volante",   "comp": "binary_sensor", "dclass": "running", "kind": "onoff"},
     {"key": "dSeatHeatingState","name": "Calefacción asiento conductor",     "comp": "binary_sensor", "dclass": "running", "kind": "onoff"},

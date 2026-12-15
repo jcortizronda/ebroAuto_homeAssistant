@@ -101,12 +101,19 @@ def auto_enable_custom_integrations(enable_custom_integrations: None) -> None:
 
 
 @pytest.fixture
-def mock_config_entry() -> MockConfigEntry:
+def mock_config_entry_data(request: pytest.FixtureRequest) -> dict:
+    """Datos EXTRA de la entrada (p. ej. los permisos denegados). Vacío por defecto; un test lo
+    cambia con `@pytest.mark.parametrize("mock_config_entry_data", [...], indirect=True)`."""
+    return getattr(request, "param", {})
+
+
+@pytest.fixture
+def mock_config_entry(mock_config_entry_data: dict) -> MockConfigEntry:
     """Config entry por defecto (un vehículo, opciones de sondeo explícitas)."""
     return MockConfigEntry(
         domain=DOMAIN,
         title=f"Ebro Auto ({TEST_VIN})",
-        data=ENTRY_DATA,
+        data={**ENTRY_DATA, **mock_config_entry_data},
         options=ENTRY_OPTIONS,
         unique_id=TEST_VIN,
     )
@@ -133,6 +140,10 @@ def mock_core() -> Generator[dict[str, MagicMock]]:
             "custom_components.ebro.vehicle.coordinator.EbroCoordinator._fetch_vehicle_identity",
             return_value=None,
         ) as fetch_identity,
+        patch(
+            "custom_components.ebro.vehicle.coordinator.EbroCoordinator._query_denied",
+            return_value=None,
+        ) as query_denied,
         patch(
             "custom_components.ebro.core.session.check",
             return_value=(True, "sesión válida", "OK"),
@@ -168,6 +179,7 @@ def mock_core() -> Generator[dict[str, MagicMock]]:
             "provision_certs": provision_certs,
             "connect_car": connect_car,
             "fetch_identity": fetch_identity,
+            "query_denied": query_denied,
             "session_check": session_check,
             "session_refresh": session_refresh,
             "commands_send": commands_send,

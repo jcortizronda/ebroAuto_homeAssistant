@@ -16,6 +16,7 @@ from .const import (
     DEFAULT_CHARGE_DURATION_MIN,
     DEFAULT_CHARGE_START_MIN,
     DEFAULT_CLIMA_DURATION_MIN,
+    DEFAULT_DEPARTURE_MIN,
 )
 
 if TYPE_CHECKING:
@@ -43,6 +44,8 @@ class ChargePreferences:
     charge_start_minutes: int = DEFAULT_CHARGE_START_MIN
     #: duración de la carga programada, en minutos
     charge_duration_minutes: int = DEFAULT_CHARGE_DURATION_MIN
+    #: hora de la salida programada, en minutos desde medianoche (hora local)
+    departure_minutes: int = DEFAULT_DEPARTURE_MIN
 
     @classmethod
     def field_names(cls) -> frozenset[str]:

@@ -183,12 +183,6 @@
       "porton_en_movimiento": {
         "name": "Portón en movimiento"
       },
-      "purificacion_de_aire": {
-        "name": "Purificación de aire"
-      },
-      "calefaccion_del_parabrisas": {
-        "name": "Calefacción del parabrisas"
-      },
       "sesion": {
         "name": "Sesión"
       },
@@ -223,6 +217,15 @@
       },
       "parar_carga": {
         "name": "Parar carga"
+      },
+      "calefaccion_rapida": {
+        "name": "Calefacción rápida"
+      },
+      "calefaccion_rapida_off": {
+        "name": "Calefacción rápida OFF"
+      },
+      "techo_ventilar": {
+        "name": "Ventilar techo"
       }
     },
     "climate": {
@@ -417,6 +420,15 @@
       },
       "parabrisas_termico": {
         "name": "Parabrisas térmico"
+      },
+      "purificador_de_aire": {
+        "name": "Purificador de aire"
+      },
+      "desempanar_parabrisas": {
+        "name": "Desempañar parabrisas"
+      },
+      "salida_programada": {
+        "name": "Salida programada"
       }
     },
     "time": {
@@ -425,6 +437,9 @@
       },
       "duracion_de_la_carga": {
         "name": "Duración de la carga"
+      },
+      "hora_de_salida": {
+        "name": "Hora de salida"
       }
     }
   },

@@ -22,8 +22,9 @@ async def async_setup_entry(
 
     ents: list[ButtonEntity] = []
     for key, spec in catalog.COMMANDS:
-        # los comandos que ahora tienen un lock/switch/cover dedicado NO se vuelven botones
-        if key in COMMANDS_AS_RICH_ENTITY:
+        # los comandos que ahora tienen un lock/switch/cover dedicado NO se vuelven botones, y
+        # tampoco los que la nube SABE que este coche no tiene (core/permissions.py)
+        if key in COMMANDS_AS_RICH_ENTITY or coord.unsupported(key):
             continue
         ents.append(EbroCommandButton(coord, key, spec))
     ents.append(EbroActionButton(coord, "Ebro Despertar coche", "wake", coord.async_wake))

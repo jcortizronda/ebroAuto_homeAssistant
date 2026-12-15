@@ -37,7 +37,8 @@ async def test_numero_de_entidades(
     entidades = er.async_entries_for_config_entry(
         entity_registry, mock_config_entry.entry_id
     )
-    assert len(entidades) == 26
+    # purificador y desempañado pasaron a ser interruptores (traspaso de EVbro)
+    assert len(entidades) == 24
 
 
 @pytest.mark.usefixtures("init_integration")

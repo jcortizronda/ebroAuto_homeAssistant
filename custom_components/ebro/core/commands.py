@@ -22,7 +22,7 @@ import time
 import urllib.error
 import urllib.request
 
-from . import codes, routing, tsp_sign, wake
+from . import codes, permissions, routing, tsp_sign, wake
 from .catalog import CMD_MAP
 from .errors import CommandError
 from .taskid import get_taskid, invalidate_taskid
@@ -62,12 +62,16 @@ UNCONFIRMED_MESSAGE = ("La nube de Ebro no ha confirmado la orden. Mira el estad
                        "antes de repetirla: puede que se haya hecho o que no.")
 
 
-def send(ctx, cmd_key, emit=lambda m: None, params=None):
+def send(ctx, cmd_key, emit=lambda m: None, params=None, denied=None):
     """Envía un comando. emit(str) recibe los pasos (para publicarlos en HA).
        `params` (opcional) = override/añadidos al body del catálogo ANTES de los campos comunes
        → permite los comandos paramétricos (clima: temperature/times; carga inmediata:
        controlType; carga programada: mainSwitch + chargeAppointPlans). Los campos de sistema
        (clientType/seq/taskId/vin) siguen siendo siempre los generados aquí.
+       `denied` (opcional) = los ids de permiso que la nube deniega a este coche
+       (`permissions.query_denied`): el cuerpo pierde las claves que el coche no tiene, como lo
+       monta la app oficial (calefacción rápida). None o vacío = desconocido → el cuerpo del
+       catálogo tal cual.
        Devuelve una cadena-resultado legible."""
     c = CMD_MAP.get(cmd_key)
     if not c:
@@ -105,6 +109,9 @@ def send(ctx, cmd_key, emit=lambda m: None, params=None):
         body = dict(c["body"])
         if params:
             body.update(params)    # override paramétrico (temperatura/duración/controlType/plan)
+        # solo las partes que tiene este coche: DESPUÉS de los params y ANTES de los campos de
+        # sistema
+        body = permissions.prune_for_permissions(cmd_key, body, denied)
         body.update({"clientType": "1", "seq": f"{ctx.vin}-{ts}",
                      "taskId": taskid, "vin": ctx.vin})
         m = tsp_sign.sign_body(body, ts, half=ctx.sign_key)
@@ -178,6 +185,25 @@ def query_charge_schedule(ctx):
         return None
     body = j.get("body") if isinstance(j, dict) else None
     return body if isinstance(body, dict) else None
+
+
+def query_departure_schedule(ctx):
+    """Lee la salida programada que tiene el coche (SOLO LECTURA).
+
+    `/asd/travelManage/travelQuery`, sin taskId: no ejecuta nada ni despierta al coche.
+    Devuelve el `body` en crudo (`mainSwitcher` + `appointmentTravelSetVOS`) o `None`. Al LEER
+    los días se llaman `travelDate`; al ESCRIBIR, `travelWeekday`."""
+    token, _tuid = wake._bff_login(ctx)
+    if not token:
+        return None
+    try:
+        _status, j = wake._signed_post(ctx, token, "/asd/travelManage/travelQuery", {"vin": ctx.vin})
+    except Exception:
+        return None
+    body = j.get("body") if isinstance(j, dict) else None
+    if not isinstance(body, dict):
+        body = j.get("data") if isinstance(j, dict) and isinstance(j.get("data"), dict) else None
+    return body
 
 
 def query_theft_switch(ctx):
