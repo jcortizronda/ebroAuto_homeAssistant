@@ -111,6 +111,21 @@ SERVICE_TYPE_POSITION = "1301"    # reporte de posición GPS → device_tracker
 MQTT_KEEPALIVE_S = 60
 MQTT_RECONNECT_MIN_S = 1
 MQTT_RECONNECT_MAX_S = 120
+# Choque de clientId: el broker echa al cliente anterior cuando entra otro con el mismo id
+# (`app_<canal>_<tuserid>`, el mismo en EVbro, en esta integración y en otra instancia de HA con
+# la misma cuenta). Si se ven MQTT_CONFLICT_SESSIONS sesiones de menos de MQTT_CONFLICT_SHORT_S
+# dentro de MQTT_CONFLICT_WINDOW_S, la integración deja de conectarse en vez de entrar en una
+# guerra de reconexiones con el broker de Chery (misma regla que EVbro).
+MQTT_CONFLICT_SESSIONS = 3
+MQTT_CONFLICT_SHORT_S = 20
+MQTT_CONFLICT_WINDOW_S = 300
+# Reintentos de una orden (se hacen en el executor, ya con la cola tomada). A00082 = el coche
+# atiende una orden cada vez: se espera y se reenvía (eran 12 de 23 órdenes fallidas de una
+# semana en EVbro). A00000 justo tras otra conversación de la misma cuenta suele ser la sesión
+# pisada por ese otro login, no una sesión muerta: se reintenta una vez antes de reautenticar.
+COMMAND_BUSY_RETRIES = 2
+COMMAND_BUSY_WAIT_S = 6
+COMMAND_SESSION_RETRIES = 1
 
 # Cuánto tiempo sin recibir nada se sigue considerando al coche «despierto».
 DEFAULT_AWAKE_WINDOW = 300

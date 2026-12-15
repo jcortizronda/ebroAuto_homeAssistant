@@ -247,6 +247,76 @@ def test_el_refresco_de_permisos_vive_en_el_registro_de_timers(coordinator) -> N
     assert coordinator.timers.is_armed(PERMISSIONS)
 
 
+def test_una_orden_con_el_coche_ocupado_se_reintenta(coordinator, mock_core) -> None:
+    from custom_components.ebro.core.errors import CommandError
+
+    mock_core["commands_send"].side_effect = [
+        CommandError("ocupado", code="A00082"), CommandError("ocupado", code="A00082"), "ok"]
+    with patch.object(coord_mod.time, "sleep") as sleep:
+        coordinator._send_command("bloquear")
+
+    assert mock_core["commands_send"].call_count == 3
+    assert [c.args[0] for c in sleep.call_args_list] == [6, 6]
+
+
+def test_tres_veces_ocupado_se_rinde(coordinator, mock_core) -> None:
+    from custom_components.ebro.core.errors import CommandError
+
+    mock_core["commands_send"].side_effect = CommandError("ocupado", code="A00082")
+    with patch.object(coord_mod.time, "sleep"), pytest.raises(CommandError):
+        coordinator._send_command("bloquear")
+    assert mock_core["commands_send"].call_count == 3
+
+
+def test_a00000_se_reintenta_una_sola_vez(coordinator, mock_core) -> None:
+    from custom_components.ebro.core.errors import CommandError
+
+    mock_core["commands_send"].side_effect = CommandError("sesión", code="A00000", reason="reauth")
+    with pytest.raises(CommandError):
+        coordinator._send_command("bloquear")
+    assert mock_core["commands_send"].call_count == 2
+
+
+def test_un_fallo_sin_codigo_no_se_reintenta(coordinator, mock_core) -> None:
+    from custom_components.ebro.core.errors import CommandError
+
+    mock_core["commands_send"].side_effect = CommandError("sin confirmar", kind="unconfirmed")
+    with pytest.raises(CommandError):
+        coordinator._send_command("desbloquear")
+    assert mock_core["commands_send"].call_count == 1
+
+
+async def test_sesiones_mqtt_cortisimas_paran_el_canal_y_avisan(
+    hass: HomeAssistant, coordinator
+) -> None:
+    """Otro cliente con el mismo clientId: el broker nos echa a los pocos segundos, una y otra
+    vez. Seguir reconectando solo martillea el broker de Chery."""
+    from homeassistant.helpers import issue_registry as ir
+
+    ahora = time.time()
+    with patch.object(coordinator, "_disconnect_car") as desconecta:
+        for i in range(3):
+            coordinator._mqtt_session_ts = ahora + i * 30
+            coordinator._note_mqtt_session_end(ahora + i * 30 + 5)
+        await hass.async_block_till_done()
+
+    assert coordinator.mqtt_conflict is True
+    desconecta.assert_called_once()
+    assert ir.async_get(hass).async_get_issue(
+        "ebro", f"mqtt_conflict_{coordinator.entry.entry_id}") is not None
+
+
+def test_sesiones_largas_o_espaciadas_no_son_un_choque(coordinator) -> None:
+    ahora = time.time()
+    for i in range(5):           # largas
+        coordinator._mqtt_session_ts = ahora + i * 100
+        coordinator._note_mqtt_session_end(ahora + i * 100 + 60)
+    for i in range(5):           # cortas, pero una cada 10 min
+        coordinator._mqtt_session_ts = ahora + 1000 + i * 600
+        coordinator._note_mqtt_session_end(ahora + 1000 + i * 600 + 5)
+    assert coordinator.mqtt_conflict is False
+
+
 def test_is_hv_on_por_velocidad(coordinator) -> None:
     """Red de seguridad verificada en vivo: 38 km/h con `engineState=0` y `hVoltageState=1`."""
     coordinator.data = {

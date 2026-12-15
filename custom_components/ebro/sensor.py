@@ -95,6 +95,8 @@ class _RtSpec:
 # (coche aparcado sin cargar). La semántica de 1/2 sigue la convención EV; cualquier código
 # no previsto queda legible como "Desconocido (N)" (ver EbroRealtimeSensor._live_value) →
 # ninguna información perdida, ningún valor inventado.
+#: temperaturas de relleno (ver los sensores de neumáticos)
+FILLER_TEMPS = (-40.0, 87.0)
 CHARGE_STATE_MAP = {"0": "Sin cargar", "1": "Cargando", "2": "Carga completada"}
 # appointmentChargeState: 4 = la carga programada acaba de terminar (visto en tres coches justo al
 # pararse una carga programada, 2 → 4 → 0; datos de EVbro, 08-11-2026).
@@ -171,14 +173,17 @@ _RT_SENSORS: list[_RtSpec] = [
     _RtSpec("neumatico_tras_der_presion", "Presión neumático tras. derecho", "rRearTyreKpa", device_class=PRESS,
             unit=BAR, state_class=MEAS, icon="mdi:car-tire-alert", scale=0.01, precision=2),
     # ── P1 · TPMS temperatura (°C, diagnóstico) ──
+    # Una temperatura que el coche no ha podido medir llega como un EXTREMO del rango del sensor,
+    # no como hueco: −40 en los neumáticos (y −40 u 87 dentro del coche), vistas en EVbro en los
+    # 30 días hasta el 13-12-2026. Se tratan como «sin dato»: se conserva el último valor.
     _RtSpec("neumatico_del_izq_temp", "Temperatura neumático del. izquierdo", "lFrontTyreTemp", device_class=TEMP,
-            unit=C, state_class=MEAS, icon="mdi:thermometer", diag=True),
+            unit=C, state_class=MEAS, icon="mdi:thermometer", diag=True, invalid=FILLER_TEMPS),
     _RtSpec("neumatico_del_der_temp", "Temperatura neumático del. derecho", "rFrontTyreTemp", device_class=TEMP,
-            unit=C, state_class=MEAS, icon="mdi:thermometer", diag=True),
+            unit=C, state_class=MEAS, icon="mdi:thermometer", diag=True, invalid=FILLER_TEMPS),
     _RtSpec("neumatico_tras_izq_temp", "Temperatura neumático tras. izquierdo", "lRearTyreTemp", device_class=TEMP,
-            unit=C, state_class=MEAS, icon="mdi:thermometer", diag=True),
+            unit=C, state_class=MEAS, icon="mdi:thermometer", diag=True, invalid=FILLER_TEMPS),
     _RtSpec("neumatico_tras_der_temp", "Temperatura neumático tras. derecho", "rRearTyreTemp", device_class=TEMP,
-            unit=C, state_class=MEAS, icon="mdi:thermometer", diag=True),
+            unit=C, state_class=MEAS, icon="mdi:thermometer", diag=True, invalid=FILLER_TEMPS),
     # ── P2 · consumos y remanentes (unidades confirmadas en vivo) ──
     _RtSpec("consumo_combustible", "Consumo medio de combustible", "averageFuel", device_class=None, unit="L/100 km",
             state_class=MEAS, icon="mdi:gas-station"),

@@ -9,8 +9,10 @@ from __future__ import annotations
 
 import asyncio
 from datetime import timedelta
+import functools
 import logging
 import os
+import threading
 import time
 
 from homeassistant.core import HomeAssistant, callback
@@ -20,7 +22,10 @@ from homeassistant.helpers.update_coordinator import DataUpdateCoordinator
 from homeassistant.util import dt as dt_util
 
 from ..const import (
+    COMMAND_BUSY_RETRIES,
+    COMMAND_BUSY_WAIT_S,
     COMMAND_QUEUE_WAIT,
+    COMMAND_SESSION_RETRIES,
     COMMAND_SETTLE_S,
     COMMAND_SETTLE_STEP_S,
     CONF_PLUGGED_WAIT_MAX,
@@ -47,6 +52,9 @@ from ..const import (
     DEFAULT_POLL_PLUGGED_MIN,
     DOMAIN,
     HV_WAIT_ATTEMPTS,
+    MQTT_CONFLICT_SESSIONS,
+    MQTT_CONFLICT_SHORT_S,
+    MQTT_CONFLICT_WINDOW_S,
     PERMISSIONS_REFRESH_S,
     POLL_WAKE_WAIT,
     VEHICLE_BRAND,
@@ -77,6 +85,22 @@ from .timers import (
 )
 
 _LOGGER = logging.getLogger(__name__)
+
+def _one_conversation(func):
+    """Una conversación con la nube a la vez por entrada (sonda, consultas y órdenes).
+
+    Cada `/auth/login` de una cuenta deja sin valor el userToken del anterior: si dos
+    conversaciones se cruzan (sonda + orden, sonda + consulta del plan de carga) a una le
+    responden A00000. Visto en EVbro el 21 y 22-11-2026: lecturas vacías y órdenes con HTTP 401
+    A00000 segundos después de otra, que repetidas al rato entraban [DUDA: deducido de la
+    coincidencia de tiempos]. La app oficial abierta a la vez hace lo mismo desde fuera, y eso
+    no se puede evitar. RLock: la orden de respaldo del despertar corre en el mismo hilo."""
+    @functools.wraps(func)
+    def wrapper(self, *args, **kwargs):
+        with self._cloud_lock:
+            return func(self, *args, **kwargs)
+    return wrapper
+
 
 # `hass.data[DOMAIN][PIN_LOCKOUTS_KEY]`: el anti-bloqueo del PIN de cada cuenta, por tUserId
 PIN_LOCKOUTS_KEY = "pin_lockouts"
@@ -158,6 +182,7 @@ class EbroCoordinator(DataUpdateCoordinator):
         # (→ hace falta un reload) o solo `entry.data` (→ sin reload). Ver
         # `_async_options_updated` en __init__.py.
         self.applied_options = dict(opt)
+        self._cloud_lock = threading.RLock()  # ver `_one_conversation`
         self._cmd_gate = asyncio.Lock()  # serializa los comandos: el coche ejecuta uno cada vez (cola, no rechazo)
         # Estado en vivo del coche (telemetría, posición, «cuándo habló»). El lock que lo
         # protege de los tres hilos que lo tocan — paho, executor y bucle de eventos — vive
@@ -194,6 +219,10 @@ class EbroCoordinator(DataUpdateCoordinator):
         # taskId, que deben sobrevivir de un comando a otro.
         self._ctx = None
         self._mqtt_up_ts = 0.0   # instante de la última conexión MQTT (uptime en el monitor)
+        # salvaguarda del choque de clientId: inicio de la sesión viva y finales de las cortas
+        self._mqtt_session_ts = 0.0
+        self._mqtt_short_sessions: list[float] = []
+        self.mqtt_conflict = False
         # Salud de la sesión y del PIN: keep-alive, reauth, aviso persistente y Repair. Recibe
         # callbacks en vez del coordinator entero, para que se vea qué necesita de él.
         # El bucle de sondeo: cuándo se le pregunta al coche. Ver `polling.py`.
@@ -268,7 +297,11 @@ class EbroCoordinator(DataUpdateCoordinator):
     # ───────────────── ciclo de vida MQTT del coche ─────────────────
     async def async_start(self) -> None:
         """Inicia la conexión MQTT al coche (paho corre en su propio hilo)."""
+        from homeassistant.helpers import issue_registry as ir
+
         await self.async_setup_diag()
+        # un choque de clientId anterior se da por resuelto al recargar: se vuelve a intentar
+        ir.async_delete_issue(self.hass, DOMAIN, f"mqtt_conflict_{self.entry.entry_id}")
         await self.hass.async_add_executor_job(self._connect_car)
 
     # ───────────────── monitor de diagnóstico (desarrollador) ─────────────────
@@ -453,6 +486,8 @@ class EbroCoordinator(DataUpdateCoordinator):
     # eventos por su cuenta (call_soon_threadsafe), y el monitor de diagnóstico escribe en su
     # propio hilo, así que ninguno toca Home Assistant directamente.
     def _on_mqtt_connected(self, ok: bool, rc) -> None:
+        if ok:
+            self._mqtt_session_ts = time.time()
         self._update({"car_connected": ok})
         if self._diag is not None:
             self._mqtt_up_ts = time.time()
@@ -473,11 +508,52 @@ class EbroCoordinator(DataUpdateCoordinator):
 
     def _on_mqtt_disconnected(self, rc) -> None:
         self._update({"car_connected": False})
+        self._note_mqtt_session_end(time.time())
         if self._diag is not None:
             # uptime de la sesión recién caída: sesiones cortísimas = flapping.
             up = round(time.time() - self._mqtt_up_ts, 1) if self._mqtt_up_ts else None
             self._mqtt_up_ts = 0.0
             self._diag.record("mqtt_conn", event="disconnect", rc=str(rc), uptime_s=up)
+
+    def _note_mqtt_session_end(self, now: float) -> None:
+        """Cuenta las sesiones MQTT cortísimas. Hilo de paho.
+
+        Varias seguidas son la firma de OTRO cliente con el mismo clientId (EVbro, otra
+        instancia de HA, un script) echándonos y siendo echado por nosotros. Seguir reconectando
+        no lo arregla: solo martillea el broker de Chery. Se para y se avisa."""
+        if not self._mqtt_session_ts:
+            return
+        duracion = now - self._mqtt_session_ts
+        self._mqtt_session_ts = 0.0
+        if duracion >= MQTT_CONFLICT_SHORT_S:
+            return
+        self._mqtt_short_sessions = [
+            t for t in self._mqtt_short_sessions if now - t < MQTT_CONFLICT_WINDOW_S] + [now]
+        if len(self._mqtt_short_sessions) >= MQTT_CONFLICT_SESSIONS and not self.mqtt_conflict:
+            self.mqtt_conflict = True
+            _LOGGER.warning(
+                "[auto] %s sesiones MQTT de menos de %s s en %s min: otro cliente usa el mismo "
+                "clientId (EVbro u otra instancia con esta cuenta). Se deja de conectar.",
+                len(self._mqtt_short_sessions), MQTT_CONFLICT_SHORT_S, MQTT_CONFLICT_WINDOW_S // 60)
+            self.hass.loop.call_soon_threadsafe(self._async_stop_mqtt_on_conflict)
+
+    @callback
+    def _async_stop_mqtt_on_conflict(self) -> None:
+        from homeassistant.helpers import issue_registry as ir
+
+        ir.async_create_issue(
+            self.hass, DOMAIN, f"mqtt_conflict_{self.entry.entry_id}",
+            is_fixable=False,
+            severity=ir.IssueSeverity.WARNING,
+            translation_key="mqtt_conflict",
+        )
+        # el disconnect hace join del hilo de paho: fuera de él y fuera del bucle de eventos
+        self.hass.async_add_executor_job(self._disconnect_car)
+
+    def _disconnect_car(self) -> None:
+        car, self._car = self._car, None
+        if car is not None:
+            car.disconnect()
 
     def async_stop(self) -> None:
         """[MED] Apagado MQTT. Bloqueante (loop_stop hace join del hilo paho) → llamado en
@@ -726,6 +802,7 @@ class EbroCoordinator(DataUpdateCoordinator):
         self.hass.async_create_background_task(_hold_then_release(), f"{DOMAIN}_cmd_settle")
         return res
 
+    @_one_conversation
     def _send_command(self, key: str, params: dict | None = None) -> str:
         from ..core import commands as CMD
         msgs: list[str] = []
@@ -736,7 +813,25 @@ class EbroCoordinator(DataUpdateCoordinator):
             msgs.append(str(m))
             publish(m)
 
-        CMD.send(self.ctx, key, emit=emit, params=params, denied=self.denied_permissions)
+        ocupado = sesion = 0
+        while True:
+            try:
+                CMD.send(self.ctx, key, emit=emit, params=params, denied=self.denied_permissions)
+                break
+            except CMD.CommandError as err:
+                # el coche atiende una orden cada vez: no se ha ejecutado, se espera y se reenvía
+                if err.code == "A00082" and ocupado < COMMAND_BUSY_RETRIES:
+                    ocupado += 1
+                    emit(f"coche ocupado → reintento en {COMMAND_BUSY_WAIT_S} s "
+                         f"({ocupado}/{COMMAND_BUSY_RETRIES})…")
+                    time.sleep(COMMAND_BUSY_WAIT_S)
+                    continue
+                # A00000 justo tras otro login de la cuenta: la sesión pisada, una vez más
+                if err.code == "A00000" and sesion < COMMAND_SESSION_RETRIES:
+                    sesion += 1
+                    emit("sesión rechazada (A00000) → reintento una vez…")
+                    continue
+                raise
         return msgs[-1] if msgs else "enviado"
 
     def air_command_params(self) -> dict:
@@ -799,6 +894,7 @@ class EbroCoordinator(DataUpdateCoordinator):
             # cambian las entidades que hay que crear: solo una recarga lo refleja
             self.hass.config_entries.async_schedule_reload(self.entry.entry_id)
 
+    @_one_conversation
     def _query_denied(self):
         from ..core import permissions, wake
 
@@ -812,6 +908,7 @@ class EbroCoordinator(DataUpdateCoordinator):
         if salida is not None:
             self._update({"departure_schedule": salida})
 
+    @_one_conversation
     def _query_departure_schedule(self):
         from ..core import commands as CMD
         try:
@@ -835,6 +932,7 @@ class EbroCoordinator(DataUpdateCoordinator):
         if horario is not None:
             self._update({"charge_schedule": horario})
 
+    @_one_conversation
     def _query_charge_schedule(self):
         from ..core import commands as CMD
         try:
@@ -847,6 +945,7 @@ class EbroCoordinator(DataUpdateCoordinator):
         """Estado de la alarma vía REST (solo lectura); None si no está disponible."""
         return await self.hass.async_add_executor_job(self._query_theft)
 
+    @_one_conversation
     def _query_theft(self) -> int | None:
         from ..core import commands as CMD
         return CMD.query_theft_switch(self.ctx)
@@ -933,6 +1032,7 @@ class EbroCoordinator(DataUpdateCoordinator):
                 charging=self.polling.is_charging(), soc=self.current_soc()):
             self.hass.async_create_task(self.async_stop_charge_via_schedule())
 
+    @_one_conversation
     def _probe(self, force: bool = False) -> None:
         """La lectura de solo lectura del canal realtime. Corre en el executor.
 

@@ -99,6 +99,10 @@
     "delegated_account": {
       "title": "Cuenta secundaria: los estados no se actualizan solos",
       "description": "Esta integración está usando una **cuenta secundaria**.\n\nCon esas cuentas el coche **no envía avisos por su cuenta**: ni puertas, ni cierre, ni maletero. Es una limitación del servidor de Ebro, no de la integración — la app oficial tampoco los recibe con una cuenta secundaria; lo que hace para parecer instantánea es preguntar cada pocos segundos.\n\n**Funciona con normalidad:** consultar el estado, la batería, la autonomía, la posición y los comandos (abrir, cerrar, climatización).\n\n**Para que los estados se actualicen solos**, en las opciones de la integración pon un número distinto de 0 en «Sondeo con el coche parado». Cuanto más bajo, antes se refleja un cambio, y más peticiones se hacen a la nube de Ebro.\n\n**Con la cuenta del titular** no hace falta nada de esto: los avisos llegan solos."
+    },
+    "mqtt_conflict": {
+      "title": "Ebro Auto: otro cliente está usando el canal del coche de esta cuenta",
+      "description": "El canal MQTT del coche se ha caído varias veces en pocos minutos, segundos después de conectar. Pasa cuando **otro cliente usa la misma cuenta** a la vez (EVbro, otro Home Assistant, un script): el broker de Chery solo admite una conexión por cuenta y echa a la anterior.\n\nPara no entrar en una guerra de reconexiones con el broker, la integración **ha dejado de escuchar** al coche. Las lecturas, el sondeo y las órdenes siguen funcionando; lo que no llega son los avisos de puertas y cierre.\n\nPara el otro cliente (o dale otra cuenta) y **recarga la integración**."
     }
   },
   "options": {
