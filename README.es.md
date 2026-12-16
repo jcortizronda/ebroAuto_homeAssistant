@@ -2,7 +2,7 @@
 
 **🌍 Idioma:** [English](README.md) · **Español**
 
-[![HACS Custom][hacsbadge]][hacs]
+[![HACS Default][hacsbadge]][hacs]
 [![GitHub release][releasebadge]][releases]
 [![Validate][validatebadge]][validate]
 [![License: MIT][licensebadge]](LICENSE)
@@ -49,9 +49,12 @@ calefactado), la integración no crea su control. Ver [Funciones que tu coche no
 [![Abre tu instancia de Home Assistant y este repositorio en HACS.][hacsrepobadge]][hacsrepo]
 
 ### Opción A — HACS (recomendada)
-1. En Home Assistant: **HACS → Integraciones → menú (⋮) → Repositorios personalizados**.
-2. Añade la URL de este repositorio con la categoría **Integración**.
-3. Busca **Ebro Auto**, instálala y **reinicia** Home Assistant.
+
+Ebro Auto está en el catálogo de HACS, así que no hace falta añadir ningún repositorio personalizado:
+
+1. En Home Assistant, abre **HACS** (se llama **Marketplace** desde Home Assistant 2026.11).
+2. Busca **Ebro Auto** y descárgala.
+3. **Reinicia** Home Assistant.
 
 ### Opción B — Manual
 1. Copia la carpeta `custom_components/ebro/` dentro de `config/custom_components/`.
@@ -381,7 +384,7 @@ MIT — ver [LICENSE](LICENSE).
 
 <!-- Badges -->
 [hacs]: https://github.com/hacs/default
-[hacsbadge]: https://img.shields.io/badge/HACS-Custom-41BDF5.svg
+[hacsbadge]: https://img.shields.io/badge/HACS-Default-41BDF5.svg
 [releases]: https://github.com/jcortizronda/ebroAuto_homeAssistant/releases
 [releasebadge]: https://img.shields.io/github/v/release/jcortizronda/ebroAuto_homeAssistant
 [validate]: https://github.com/jcortizronda/ebroAuto_homeAssistant/actions/workflows/validate.yml

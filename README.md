@@ -2,7 +2,7 @@
 
 **🌍 Language:** **English** · [Español](README.es.md)
 
-[![HACS Custom][hacsbadge]][hacs]
+[![HACS Default][hacsbadge]][hacs]
 [![GitHub release][releasebadge]][releases]
 [![Validate][validatebadge]][validate]
 [![License: MIT][licensebadge]](LICENSE)
@@ -49,12 +49,11 @@ heated steering wheel), the integration doesn't create its control. See
 
 ### Option A — HACS (recommended)
 
-Once the integration is in the HACS default store, just search for **Ebro Auto** in HACS and install it.
-Until then, add it as a custom repository:
+Ebro Auto is in the default HACS catalog, so there is no custom repository to add:
 
-1. In Home Assistant: **HACS → Integrations → ⋮ menu → Custom repositories**.
-2. Add this repository's URL with the **Integration** category.
-3. Search for **Ebro Auto**, install it and **restart** Home Assistant.
+1. In Home Assistant, open **HACS** (called **Marketplace** since Home Assistant 2026.11).
+2. Search for **Ebro Auto** and download it.
+3. **Restart** Home Assistant.
 
 ### Option B — Manual
 
@@ -379,7 +378,7 @@ MIT — see [LICENSE](LICENSE).
 
 <!-- Badges -->
 [hacs]: https://github.com/hacs/default
-[hacsbadge]: https://img.shields.io/badge/HACS-Custom-41BDF5.svg
+[hacsbadge]: https://img.shields.io/badge/HACS-Default-41BDF5.svg
 [releases]: https://github.com/jcortizronda/ebroAuto_homeAssistant/releases
 [releasebadge]: https://img.shields.io/github/v/release/jcortizronda/ebroAuto_homeAssistant
 [validate]: https://github.com/jcortizronda/ebroAuto_homeAssistant/actions/workflows/validate.yml
