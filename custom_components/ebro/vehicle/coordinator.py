@@ -922,11 +922,17 @@ class EbroCoordinator(DataUpdateCoordinator):
             _LOGGER.debug("[salida] no se pudo leer la salida programada del coche: %s", err)
             return None
 
-    async def async_apply_departure(self, enabled: bool) -> None:
-        """Manda la salida programada con la hora actual (entidad «Hora de salida»)."""
-        await self.async_send_command(
-            "salida_prog_on" if enabled else "salida_prog_off",
-            departure.build_departure(self.preferences.departure_minutes, enabled))
+    async def async_departure_params(self, enabled: bool) -> dict:
+        """Lo que se manda al encender o apagar la salida programada: la hora de «Hora de salida»
+        y los días que tiene el coche.
+
+        Los días se releen justo antes, porque la orden los sobrescribe y pueden haberse cambiado
+        desde la app. La lectura NO se publica: «Hora de salida» adoptaría la hora del coche y
+        pisaría la que el usuario acaba de poner. Si falla, valen los últimos días leídos."""
+        payload = await self.hass.async_add_executor_job(self._query_departure_schedule)
+        salida = departure.parse_departure(payload) or self.data.get("departure_schedule")
+        return departure.build_departure(
+            self.preferences.departure_minutes, enabled, salida.days if salida else ())
 
     async def async_refresh_charge_schedule(self) -> None:
         """Relee la programación de carga del coche y la publica.

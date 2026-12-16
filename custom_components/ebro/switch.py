@@ -16,6 +16,7 @@ from __future__ import annotations
 import ast
 
 from homeassistant.components.switch import (
+    DOMAIN as SWITCH_DOMAIN,
     ENTITY_ID_FORMAT,
     SwitchDeviceClass,
     SwitchEntity,
@@ -27,7 +28,12 @@ from homeassistant.helpers.entity_platform import AddEntitiesCallback
 from homeassistant.helpers.restore_state import RestoreEntity
 
 from .const import DOMAIN
-from .entity import EbroEntity, EbroOptimisticMixin, EbroRestoreStateMixin
+from .entity import (
+    EbroEntity,
+    EbroOptimisticMixin,
+    EbroRestoreStateMixin,
+    remove_unsupported_entities,
+)
 from .helpers import field, field_on
 from .models import EbroConfigEntry
 
@@ -99,6 +105,12 @@ async def async_setup_entry(
     #
     # Las funciones que la nube SABE que este coche no tiene (permisos, ver core/permissions.py)
     # no se crean: con la lista desconocida se crean todas.
+    gated = [(field_name, command) for _name, field_name, command, _icon in _COMFORT]
+    gated += [(field_name, on_cmd) for _name, field_name, on_cmd, _off, _icon in _AIR]
+    gated.append(("salida_programada", "salida_prog_on"))
+    remove_unsupported_entities(
+        hass, coord, SWITCH_DOMAIN,
+        [suffix for suffix, command in gated if coord.unsupported(command)])
     comfort = {field_name: EbroComfortSwitch(coord, name, field_name, command, icon)
                for name, field_name, command, icon in _COMFORT
                if not coord.unsupported(command)}
@@ -177,10 +189,10 @@ class EbroDepartureSwitch(EbroOptimisticMixin, EbroRestoreStateMixin, EbroEntity
                           RestoreEntity):
     """Salida programada on/off (appointmentTravel): prepara la batería para la hora de salida.
 
-    Al encender manda la hora de la entidad «Hora de salida», todos los días; al apagar, los
-    interruptores a 0. El estado real se lee con `travelQuery` junto a cada sonda
-    (`coordinator.data["departure_schedule"]`), así que un cambio hecho desde la app oficial
-    también se ve aquí."""
+    Al encender manda la hora de la entidad «Hora de salida» con los días que ya tenía el coche
+    (todos, si no tenía ninguno); al apagar, los interruptores a 0. El estado
+    real se lee con `travelQuery` junto a cada sonda (`coordinator.data["departure_schedule"]`),
+    así que un cambio hecho desde la app oficial también se ve aquí."""
 
     _attr_device_class = SwitchDeviceClass.SWITCH
     _attr_icon = "mdi:car-clock"
@@ -204,11 +216,9 @@ class EbroDepartureSwitch(EbroOptimisticMixin, EbroRestoreStateMixin, EbroEntity
         await self._run_with(False)
 
     async def _run_with(self, enabled: bool) -> None:
-        from .vehicle.departure import build_departure
-
         await self._run_command(
             "salida_prog_on" if enabled else "salida_prog_off", enabled,
-            build_departure(self.coordinator.preferences.departure_minutes, enabled))
+            await self.coordinator.async_departure_params(enabled))
 
 
 class EbroScheduledChargeSwitch(EbroOptimisticMixin, EbroRestoreStateMixin, EbroEntity,

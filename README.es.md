@@ -205,7 +205,8 @@ conectada: el coche no la aplica, aunque la integración te deja ponerla.
 
 El interruptor **«Salida programada»** y la hora **«Hora de salida»** son la función «Reserva tu
 viaje» de la app oficial: el coche prepara la batería para esa hora (la app dice que empieza 1 h 30
-min antes). Se programa para todos los días. Como con la carga, la hora la pones en tu hora local y
+min antes). Respeta los días que ya tuviera el coche (todos, si no tenía
+ninguno); para cambiarlos, usa la app oficial. Como con la carga, la hora la pones en tu hora local y
 el interruptor muestra lo que tiene el coche, aunque lo cambies desde la app oficial.
 
 Que la batería llegue a calentarse de verdad no está comprobado; lo que sí se ha visto es que el
@@ -299,7 +300,8 @@ No todos los coches tienen lo mismo: un S700 no tiene volante calefactado ni asi
 calefactables, por ejemplo. La nube de Ebro dice qué permite **tu** coche, y la integración lo lee al
 arrancar y una vez al día (sin despertar el coche):
 
-- los controles de lo que el coche **no** tiene no se crean;
+- los controles de lo que el coche **no** tiene no se crean, y los que se crearan antes de saberlo se
+  borran;
 - la **calefacción rápida** se manda solo con las partes que tu coche tiene, como hace la app oficial.
 
 Si la nube no contesta, no se oculta nada.

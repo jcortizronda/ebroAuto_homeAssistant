@@ -24,6 +24,8 @@ async def test_build_departure_pasa_la_hora_a_utc(hass) -> None:
             {"switcher": 1, "travelTime": 420, "travelWeekday": [1, 2, 3, 4, 5, 6, 7]}
         ],
     }
+    assert build_departure(8 * 60, True, (1, 2, 3, 4, 5))["appointmentTravelAOS"][0][
+        "travelWeekday"] == [1, 2, 3, 4, 5]
     apagada = build_departure(8 * 60, False)
     assert apagada["mainSwitcher"] == 0 and apagada["appointmentTravelAOS"][0]["switcher"] == 0
 

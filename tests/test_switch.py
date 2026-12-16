@@ -452,17 +452,36 @@ async def test_sin_temperatura_del_coche_se_usa_la_del_clima_por_defecto(hass: H
     assert coordinator.air_command_params()["temperature"] == "21.0"
 
 
+def _salida_en_el_coche(dias: list[int]) -> dict:
+    return {"mainSwitcher": 0, "appointmentTravelSetVOS": [
+        {"switcher": 0, "travelTime": 340, "travelDate": dias}]}
+
+
 @pytest.mark.parametrize(("servicio", "activa"), [(SERVICE_TURN_ON, True), (SERVICE_TURN_OFF, False)])
+@pytest.mark.parametrize(
+    ("leido", "conocidos", "enviados"),
+    [
+        pytest.param(_salida_en_el_coche([1, 2, 3, 4, 5]), (6, 7), (1, 2, 3, 4, 5), id="recien_leidos"),
+        pytest.param(None, (6, 7), (6, 7), id="lectura_fallida"),
+        pytest.param(_salida_en_el_coche([]), (), (1, 2, 3, 4, 5, 6, 7), id="sin_dias"),
+    ],
+)
 @pytest.mark.usefixtures("init_integration")
-async def test_la_salida_programada_manda_la_hora_de_salida(
-    hass: HomeAssistant, servicio: str, activa: bool
+async def test_la_salida_programada_respeta_los_dias_del_coche(
+    hass: HomeAssistant, servicio: str, activa: bool, leido: dict | None,
+    conocidos: tuple[int, ...], enviados: tuple[int, ...],
 ) -> None:
-    from custom_components.ebro.vehicle.departure import build_departure
+    """La hora es la elegida en HA, no la que se lee del coche al ir a mandar la orden."""
+    from custom_components.ebro.vehicle.departure import DepartureSchedule, build_departure
 
     coordinator = _coordinator(hass)
+    coordinator._apply_update({"departure_schedule": DepartureSchedule(
+        enabled=False, start_minutes=400, days=conocidos)})
     coordinator.preferences.departure_minutes = 7 * 60 + 30
 
     with patch.object(
+        coordinator, "_query_departure_schedule", return_value=leido
+    ), patch.object(
         coordinator, "async_send_command", AsyncMock(return_value="ok")
     ) as send:
         await hass.services.async_call(
@@ -470,7 +489,8 @@ async def test_la_salida_programada_manda_la_hora_de_salida(
         )
 
     send.assert_awaited_once_with(
-        "salida_prog_on" if activa else "salida_prog_off", build_departure(7 * 60 + 30, activa)
+        "salida_prog_on" if activa else "salida_prog_off",
+        build_departure(7 * 60 + 30, activa, enviados),
     )
     assert hass.states.get(SALIDA).state == (STATE_ON if activa else STATE_OFF)
 

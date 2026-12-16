@@ -206,8 +206,8 @@ connected: the car does not apply it, although the integration lets you set it.
 ## Scheduled departure
 
 The **"Scheduled departure"** switch and the **"Departure time"** are the official app's "Book your
-trip": the car prepares the battery for that time (the app says it starts 1 h 30 min before). It is
-scheduled for every day. As with charging, you set the time in your local time and the switch shows
+trip": the car prepares the battery for that time (the app says it starts 1 h 30 min before). It keeps
+the days the car already had (every day if it had none); change them in the official app. As with charging, you set the time in your local time and the switch shows
 what the car has, even if you change it from the official app.
 
 Whether the battery actually warms up has not been verified; what has been seen is that the car
@@ -300,7 +300,8 @@ Not every car has the same equipment: an S700 has no heated steering wheel or he
 example. The Ebro cloud says what **your** car allows, and the integration reads it at start-up and
 once a day (without waking the car):
 
-- controls for what the car **doesn't** have are not created;
+- controls for what the car **doesn't** have are not created, and any created before that was known
+  are deleted;
 - **quick heating** is sent with only the parts your car has, as the official app does.
 
 If the cloud doesn't answer, nothing is hidden.

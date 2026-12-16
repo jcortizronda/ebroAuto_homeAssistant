@@ -220,3 +220,34 @@ async def test_sin_coordinator_recarga_por_prudencia(
 
     reload.assert_called_once_with(mock_config_entry.entry_id)
     mock_config_entry.runtime_data = coordinator  # para el teardown
+
+
+@pytest.mark.usefixtures("init_integration")
+async def test_al_saber_los_permisos_se_borra_lo_que_sobra(
+    hass: HomeAssistant, entity_registry: er.EntityRegistry, mock_config_entry: MockConfigEntry
+) -> None:
+    """El primer arranque crea todo; al recargar con los permisos leídos, las entidades que el
+    coche no tiene desaparecen del registro en vez de quedarse como «no disponible»."""
+    # volante, luneta (sus dos ids), salida programada y calefacción rápida
+    denegados = [208, 232, 20411, 212, 209]
+    sobran = {
+        ("switch", "steerWheelHeating"), ("switch", "rWinHeatingState"),
+        ("switch", "salida_programada"), ("button", "cmd_calefaccion_rapida"),
+    }
+
+    def registradas() -> set[tuple[str, str]]:
+        return {
+            (e.domain, e.unique_id.removeprefix(f"{TEST_VIN}_"))
+            for e in er.async_entries_for_config_entry(entity_registry, mock_config_entry.entry_id)
+        }
+
+    antes = registradas()
+    assert sobran <= antes
+
+    hass.config_entries.async_update_entry(
+        mock_config_entry, data={**mock_config_entry.data, "denied_permissions": denegados})
+    await hass.config_entries.async_reload(mock_config_entry.entry_id)
+    await hass.async_block_till_done()
+
+    assert sobran.isdisjoint(registradas())
+    assert ("climate", "climate") in registradas()

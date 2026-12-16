@@ -371,7 +371,8 @@ integración deja de conectarse y abre un aviso (`mqtt_conflict`); recargar lo v
 
 **Lo que el coche no tiene lo dice la nube** (`core/permissions.py`). Se lee
 `queryVehicleAuthority` (BFF, no despierta el coche) al arrancar y cada 24 h, se guarda en la
-entrada y solo se recarga si cambia qué entidades sobran. Falla ABIERTO, al revés que la app: un
+entrada y solo se recarga si cambia qué entidades sobran; las que sobran se borran del registro
+(`entity.remove_unsupported_entities`). Falla ABIERTO, al revés que la app: un
 permiso que no viene cuenta como concedido, porque ocultar un mando que funciona por una
 suposición sería peor que dejar que la nube diga `A00084`.
 
@@ -430,7 +431,7 @@ Del traspaso de EVbro (12-2026), útil si se amplía la integración:
 
 ```bash
 cd my_develops/ebroAuto_homeAssistant
-.venv-test/bin/pytest tests/ -n 4          # 920 tests, 290 snapshots
+.venv-test/bin/pytest tests/ -n 4          # 925 tests, 290 snapshots
 .venv-test/bin/ruff check custom_components tests
 ```
 

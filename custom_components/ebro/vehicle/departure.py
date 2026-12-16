@@ -15,7 +15,7 @@ Hechos del protocolo (captura de la app oficial del 2026-11-21 y envíos desde E
   1 = lunes … 7 = domingo [DUDA: deducido del selector de días de la app, sin contrastar con un
   coche con un solo día elegido]. Una salida tan cerca de medianoche que su hora UTC cae en otro
   día viaja con los días tal como se eligieron: no se sabe si el coche los lee en hora local o en
-  UTC. Esta integración programa siempre los siete días, así que no le afecta.
+  UTC. Aquí los días no se eligen: se devuelven los que tenía el coche, sin tocarlos.
 * La lectura es una LISTA (un S800 tenía dos salidas). Una salida solo cuenta si están encendidos
   el interruptor general (`mainSwitcher`) y el suyo (`switcher`). Como la app, se enseña la
   primera y al guardar se envía solo esa; qué hace la nube con las demás no se ha observado.
@@ -57,15 +57,15 @@ def parse_departure(payload: dict | None) -> DepartureSchedule | None:
     )
 
 
-def build_departure(start_minutes: int, enabled: bool) -> dict:
+def build_departure(start_minutes: int, enabled: bool, days: tuple[int, ...] = ()) -> dict:
     """Los `params` de `salida_prog_on`/`salida_prog_off`: el interruptor general y una salida,
-    todos los días, con la hora pasada a UTC."""
+    con la hora pasada a UTC. `days` = los días que tiene el coche; sin ninguno, todos."""
     estado = 1 if enabled else 0
     return {
         "mainSwitcher": estado,
         "appointmentTravelAOS": [{
             "switcher": estado,
             "travelTime": local_minutes_to_utc(int(start_minutes)),
-            "travelWeekday": list(ALL_WEEKDAYS),
+            "travelWeekday": list(days or ALL_WEEKDAYS),
         }],
     }
