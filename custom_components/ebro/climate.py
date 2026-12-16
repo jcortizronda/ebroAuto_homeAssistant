@@ -49,6 +49,10 @@ async def async_setup_entry(
 class EbroClimate(EbroOptimisticMixin, EbroEntity, ClimateEntity, RestoreEntity):
     """Clima del coche: ON (HEAT_COOL) al setpoint elegido / OFF, vía airControl."""
 
+    # HA 2026.11 renombró estos miembros a `native_*` y retira los antiguos en 2027.11; las
+    # versiones anteriores, que aún se admiten, solo conocen los antiguos. Con los dos en la misma
+    # clase HA usa los nuevos y no avisa.
+    _attr_native_temperature_unit = UnitOfTemperature.CELSIUS
     _attr_temperature_unit = UnitOfTemperature.CELSIUS
     _attr_hvac_modes: ClassVar[list[HVACMode]] = [HVACMode.OFF, HVACMode.HEAT_COOL]
     _attr_supported_features = (
@@ -83,6 +87,10 @@ class EbroClimate(EbroOptimisticMixin, EbroEntity, ClimateEntity, RestoreEntity)
     # ── estado ──
     def _live_on(self) -> bool | None:
         return field_on(field(self.coordinator.data, "frontHVACState"))
+
+    @property
+    def native_target_temperature(self) -> float:
+        return self._target
 
     @property
     def target_temperature(self) -> float:
