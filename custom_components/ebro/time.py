@@ -4,6 +4,7 @@ Como los number de configuración, estas entidades NO envían nada al coche por 
 guardan una preferencia que usan los demás controles en el momento del envío.
   - Carga programada · hora de inicio: la hora (HH:MM) a la que arrancar la carga.
   - Carga programada · duración: cuánto durar (HH:MM = horas y minutos, p. ej. 02:15).
+  - Salida programada · hora de salida: la usa el interruptor «Salida programada».
 El interruptor "Carga programada" (y el botón "Aplicar carga programada") componen el plan
 `chargeAppointControl` usando ambos valores.
 
@@ -28,6 +29,7 @@ from .const import (
     CHARGE_MIN_DURATION_MIN,
     DEFAULT_CHARGE_DURATION_MIN,
     DEFAULT_CHARGE_START_MIN,
+    DEFAULT_DEPARTURE_MIN,
     DOMAIN,
 )
 from .entity import EbroEntity
@@ -48,6 +50,9 @@ TIMES = [
     ("Ebro Duración de la carga", "carga_duracion",
      "charge_duration_minutes", *divmod(DEFAULT_CHARGE_DURATION_MIN, 60),
      "mdi:battery-clock", CHARGE_MIN_DURATION_MIN, "duration_minutes"),
+    ("Ebro Hora de salida", "salida_hora",
+     "departure_minutes", *divmod(DEFAULT_DEPARTURE_MIN, 60), "mdi:car-clock", 0,
+     "start_minutes", "departure_schedule"),
 ]
 
 
@@ -64,13 +69,15 @@ class EbroConfigTime(EbroEntity, TimeEntity, RestoreEntity):
     _attr_entity_category = EntityCategory.CONFIG
 
     def __init__(self, coord, name, suffix, attr, def_h, def_m, icon, min_min=0,
-                 car_attr=None) -> None:
+                 car_attr=None, car_key="charge_schedule") -> None:
         super().__init__(coord, name, suffix, entity_id_format=ENTITY_ID_FORMAT)
         self._attr = attr
         self._target = preference_target(coord, attr)
         self._min_min = min_min
         self._attr_icon = icon
         self._car_attr = car_attr
+        #: dónde publica el coordinator lo que tiene el coche (carga o salida programada)
+        self._car_key = car_key
         #: último valor LEÍDO DEL COCHE. Es lo que permite distinguir «el coche ha cambiado»
         #: de «el usuario ha editado aquí»; ver `_adopt_car_value`.
         self._car_seen: int | None = None
@@ -112,7 +119,7 @@ class EbroConfigTime(EbroEntity, TimeEntity, RestoreEntity):
         que repite lo mismo no toca nada y solo un cambio real de verdad manda."""
         if self._car_attr is None:
             return
-        horario = self.coordinator.data.get("charge_schedule")
+        horario = self.coordinator.data.get(self._car_key)
         remoto = getattr(horario, self._car_attr, None) if horario is not None else None
         if remoto is None or remoto == self._car_seen:
             return

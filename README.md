@@ -2,13 +2,16 @@
 
 **🌍 Language:** **English** · [Español](README.es.md)
 
-[![HACS Custom][hacsbadge]][hacs]
+[![HACS Default][hacsbadge]][hacs]
 [![GitHub release][releasebadge]][releases]
 [![Validate][validatebadge]][validate]
 [![License: MIT][licensebadge]](LICENSE)
 [![GitHub stars][starsbadge]][stars]
 
 Monitor and control your **Ebro** car from Home Assistant, without relying on the official app.
+
+It also supports, **experimentally**, **Omoda / Jaecoo** and **Chery** (Tiggo) accounts in Europe:
+they use the same cloud as Ebro with different constants. See [Other brands](#other-brands-experimental).
 
 > ⚠️ **Unofficial project.** Strictly for personal use, on your own vehicle and your own account.
 > Not affiliated with or endorsed by Ebro, Chery or Home Assistant.
@@ -22,18 +25,35 @@ Monitor and control your **Ebro** car from Home Assistant, without relying on th
 
 ---
 
+## What you can do
+
+**See** (sensors): battery, electric and fuel range, total and electric odometer, pressure and
+temperature of the four tyres, charging status and time, location on the map, and the state of
+doors, windows, tailgate, hood, sunroof and central locking.
+
+**Control** (needs the vehicle PIN): lock and unlock, climate with adjustable temperature, heated
+seats and steering wheel, heated windscreen, windscreen demisting with air, rear defroster, air
+purifier, **quick heating**, tailgate, windows, sunroof (open, close and tilt), alarm, scheduled
+charging with a battery limit, **stop a charge in progress**, **scheduled departure** (prepares the
+battery for the time you leave), locate the car by GPS and make it flash and honk.
+
+If the cloud says your car **doesn't have** one of these features (for example, an S700 without a
+heated steering wheel), the integration doesn't create its control. See
+[Features your car doesn't have](#features-your-car-doesnt-have).
+
+---
+
 ## Install
 
 [![Open your Home Assistant instance and open this repository inside HACS.][hacsrepobadge]][hacsrepo]
 
 ### Option A — HACS (recommended)
 
-Once the integration is in the HACS default store, just search for **Ebro Auto** in HACS and install it.
-Until then, add it as a custom repository:
+Ebro Auto is in the default HACS catalog, so there is no custom repository to add:
 
-1. In Home Assistant: **HACS → Integrations → ⋮ menu → Custom repositories**.
-2. Add this repository's URL with the **Integration** category.
-3. Search for **Ebro Auto**, install it and **restart** Home Assistant.
+1. In Home Assistant, open **HACS** (called **Marketplace** since Home Assistant 2026.11).
+2. Search for **Ebro Auto** and download it.
+3. **Restart** Home Assistant.
 
 ### Option B — Manual
 
@@ -50,7 +70,9 @@ After installing and restarting: **Settings → Devices & services → Add integ
 
 ### Step 1 — your account
 
-- **Phone number** of your Ebro account, with the country prefix.
+- **Brand**: Ebro by default. Omoda / Jaecoo and Chery are experimental.
+- **Phone number** of your Ebro account, with the country prefix. With Omoda / Jaecoo and Chery you
+  can also enter the account's **e-mail**.
 - **Password** of the account.
 - **PIN** for remote commands: the same one the app asks for to lock or unlock the car.
 
@@ -59,9 +81,9 @@ After installing and restarting: **Settings → Devices & services → Add integ
 > on their own. There is a workaround — see [Secondary accounts](#secondary-accounts) — and the
 > integration warns you automatically if it detects this is your case.
 
-There is also an **"Advanced"** dropdown with Ebro's servers and channel. It comes pre-filled with
-the correct values for Europe: don't touch it unless you use another region or you are asked to for
-diagnostics.
+There is also an **"Advanced"** dropdown with the servers and channel. It comes pre-filled with
+Ebro's values for Europe; if you pick another brand, that brand's are used. Don't touch it unless
+you are asked to for diagnostics.
 
 The VIN and the rest of the data are detected automatically on login. Home Assistant keeps the
 session and renews it on its own: you won't have to type the password again unless it expires.
@@ -176,6 +198,23 @@ Changing them **does not send them on its own**: press **"Apply scheduled chargi
 The **"Scheduled charging on the car"** sensor shows what is set on the vehicle, even if you changed
 it from the official app: the time, whether it is on and which days it applies.
 
+With the **fast-charging gun** (CCS2) connected, "Charging cable connected" turns on too: on a fast
+charger the car only flags that gun. Scheduled charging does not work with the fast-charging gun
+connected: the car does not apply it, although the integration lets you set it.
+
+## Scheduled departure
+
+The **"Scheduled departure"** switch and the **"Departure time"** are the official app's "Book your
+trip": the car prepares the battery for that time (the app says it starts 1 h 30 min before). It keeps
+the days the car already had (every day if it had none); change them in the official app. As with charging, you set the time in your local time and the switch shows
+what the car has, even if you change it from the official app.
+
+Whether the battery actually warms up has not been verified; what has been seen is that the car
+accepts and stores the schedule.
+
+> As with scheduled charging, the car stores the time in UTC: after the **daylight-saving change** a
+> departure at 08:00 becomes 09:00 until you apply it again.
+
 ## Scheduling charging from an automation
 
 The time and duration entities **store a preference**: they send nothing to the car until you press
@@ -244,6 +283,56 @@ and Home Assistant would do it around the clock.
 
 **With the owner's account** none of this is needed: notifications arrive on their own.
 
+### One account, one client
+
+The Chery cloud only lets **one** client listen to the car's notifications per account. If you use
+the same account somewhere else at the same time (another Home Assistant, EVbro, a script), they kick
+each other out every few seconds. The integration detects it, **stops listening** so it doesn't hammer
+the server, and warns you in **Settings → Repairs**. Polling and commands keep working; once you stop
+the other client, reload the integration.
+
+---
+
+## Features your car doesn't have
+
+Not every car has the same equipment: an S700 has no heated steering wheel or heated rear seats, for
+example. The Ebro cloud says what **your** car allows, and the integration reads it at start-up and
+once a day (without waking the car):
+
+- controls for what the car **doesn't** have are not created, and any created before that was known
+  are deleted;
+- **quick heating** is sent with only the parts your car has, as the official app does.
+
+If the cloud doesn't answer, nothing is hidden.
+
+## Other brands (experimental)
+
+Omoda / Jaecoo and Chery (Tiggo) in Europe run the **same cloud software** as Ebro: the same login,
+the same PIN, the same commands and the same car channel. What changes are the servers and some
+constants, which the integration already ships. Pick the brand in the first setup step.
+
+**Note: they have not been tested from this integration.** What is known:
+
+- **Chery**: a Tiggo 7 PHEV works in another project with these same constants (readings, PIN and
+  scheduled charging); the other commands are unverified. When you add the account, the integration
+  asks the Chery cloud for your account's channel and country, as the app does.
+- **Omoda / Jaecoo**: nothing tested against a car or against its cloud.
+
+If you try it, please report it in an issue: with what works and what doesn't, the "experimental"
+label can be dropped.
+
+---
+
+## Upgrading from an earlier version
+
+- **"Desempañado del parabrisas" is now "Parabrisas térmico"** (heated windscreen): that is what it
+  does. It keeps its identifier, so your automations keep working.
+- Demisting **with air** is a new switch, **"Desempañar parabrisas"**, and the air purifier is now a
+  switch, **"Purificador de aire"**. They replace the "Calefacción del parabrisas" and "Purificación
+  de aire" sensors, which are left unused: you can delete them from the entity page.
+- The purifier and the demisting **turn the climate on** (they are part of it in the car), with the
+  temperature the car has set; turning them off leaves the climate on.
+
 ---
 
 ## Dashboard card (recommended)
@@ -279,7 +368,9 @@ If this integration is useful to you, you can support its development:
 ## Credits
 
 Based on the excellent work of
-**[omoda9-ha](https://github.com/Caslinovich/omoda9-ha)**, adapted to the **Ebro** brand.
+**[omoda9-ha](https://github.com/Caslinovich/omoda9-ha)**, adapted to the **Ebro** brand. The
+servers, the car-channel certificate and part of the Omoda / Jaecoo and Chery constants come from
+omoda9-ha and from **chery-ha-integration** (Przemko92), both MIT-licensed.
 
 ## License
 
@@ -287,7 +378,7 @@ MIT — see [LICENSE](LICENSE).
 
 <!-- Badges -->
 [hacs]: https://github.com/hacs/default
-[hacsbadge]: https://img.shields.io/badge/HACS-Custom-41BDF5.svg
+[hacsbadge]: https://img.shields.io/badge/HACS-Default-41BDF5.svg
 [releases]: https://github.com/jcortizronda/ebroAuto_homeAssistant/releases
 [releasebadge]: https://img.shields.io/github/v/release/jcortizronda/ebroAuto_homeAssistant
 [validate]: https://github.com/jcortizronda/ebroAuto_homeAssistant/actions/workflows/validate.yml

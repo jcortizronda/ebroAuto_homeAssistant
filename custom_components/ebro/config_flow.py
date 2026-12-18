@@ -19,6 +19,7 @@ from typing import Any
 from homeassistant import config_entries
 from homeassistant.core import HomeAssistant, callback
 from homeassistant.data_entry_flow import AbortFlow, section
+from homeassistant.exceptions import HomeAssistantError
 from homeassistant.helpers.selector import (
     TextSelector,
     TextSelectorConfig,
@@ -29,10 +30,12 @@ import voluptuous as vol
 from .const import (
     CONF_AREA_CODE,
     CONF_BFF,
+    CONF_BRAND,
     CONF_CAR_MQTT_HOST,
     CONF_CAR_MQTT_PORT,
     CONF_CERTS_SRC,
     CONF_CHANNEL_ID,
+    CONF_COUNTRY_ID,
     CONF_PASSWORD,
     CONF_PHONE,
     CONF_PIN,
@@ -57,7 +60,8 @@ from .const import (
     DEFAULTS,
     DOMAIN,
 )
-from .vehicle.config import VehicleConfig, build_ctx
+from .core import brands
+from .vehicle.config import VehicleConfig, accept_language, apply_brand_defaults, build_ctx
 
 #: Clave de la sección plegable con los ajustes internos (hosts, puerto, canal).
 SECTION_ADVANCED = "avanzado"
@@ -85,15 +89,73 @@ def _flow_ctx(hass: HomeAssistant, data: dict, token_path: str | None = None):
     return build_ctx(
         VehicleConfig.from_flow_data(data),
         token_path=token_path or _pending_token_path(hass),
+        language=hass.config.language,
     )
 
 
-def _password_login(hass: HomeAssistant, data: dict) -> tuple[bool, str]:
-    """Login teléfono+contraseña → guarda el token (raw) en la ruta pendiente. (ok, detalle)."""
-    from .core import ebro_login as EL
-    phone = (data.get(CONF_PHONE) or "").strip().lstrip("+").replace(" ", "")
+class CannotConnect(HomeAssistantError):
+    """El servidor de login no ha contestado sobre las credenciales (red, 5xx, 429, una página
+    que no es JSON). No es una contraseña rechazada: se muestra `cannot_connect`, no
+    `login_failed`."""
+
+
+class BrandEnvUnsupported(HomeAssistantError):
+    """La nube de la marca dio una configuración que esta integración no sabe usar (un entorno
+    que no es el de producción)."""
+
+
+def _default_env(hass: HomeAssistant, data: dict) -> dict:
+    """Canal y país de una cuenta de una marca que los deja a la nube (Chery): `defaultEnv`.
+
+    Como la app, ANTES del login. Devuelve los datos con `channel_id` y `country_id`; lanza
+    `CannotConnect` si la nube no los da y `BrandEnvUnsupported` con un entorno que no es el de
+    producción (el secreto de firma del registro es el de producción)."""
+    from .core import default_env
+
+    record = brands.get(data.get(CONF_BRAND))
     area = (data.get(CONF_AREA_CODE) or DEFAULT_AREA_CODE).strip().lstrip("+")
-    ok, res = EL.password_login(phone, data.get(CONF_PASSWORD, ""), area_code=area)
+    try:
+        env = default_env.fetch(
+            data[CONF_BFF], tenant_code=record.login_tenant_code, app_version=record.app_version,
+            sign_secret=record.bff_sign_secret, sign_nonce=record.bff_sign_nonce,
+            dept_id=record.dept_id or area, accept_language=accept_language(hass.config.language))
+    except default_env.DefaultEnvError as err:
+        raise CannotConnect(f"defaultEnv: {err}") from err
+    if env["tsp_env"] not in ("", default_env.PRODUCTION_ENV):
+        raise BrandEnvUnsupported(f"defaultEnv: tspEnv {env['tsp_env']!r}")
+    return {**data, CONF_CHANNEL_ID: env["channel_id"], CONF_COUNTRY_ID: env["country_id"]}
+
+
+def _password_login(hass: HomeAssistant, data: dict) -> tuple[bool, str]:
+    """Login con contraseña → guarda el token (raw) en la ruta pendiente. (ok, detalle).
+
+    Ebro: por teléfono, el login de siempre. Omoda/Jaecoo y Chery: el login «de cuerpo», por
+    teléfono o por correo según lo que se haya escrito. Lanza `CannotConnect` cuando el servidor
+    no ha dicho nada de las credenciales."""
+    import requests
+
+    from .core import ebro_login as EL
+    record = brands.get(data.get(CONF_BRAND))
+    identifier = (data.get(CONF_PHONE) or "").strip()
+    phone = identifier.lstrip("+").replace(" ", "")
+    area = (data.get(CONF_AREA_CODE) or DEFAULT_AREA_CODE).strip().lstrip("+")
+    password = data.get(CONF_PASSWORD, "")
+    language = accept_language(hass.config.language)
+    try:
+        if record.login_form == "query":
+            ok, res = EL.password_login(phone, password, area_code=area, accept_language=language)
+        else:
+            login_type = "email" if "@" in identifier else "phone"
+            if login_type not in record.login_types:
+                return False, f"{record.name} no admite el acceso por {login_type}"
+            ok, res = EL.form_password_login(
+                identifier if login_type == "email" else phone, password, area,
+                login_type=login_type, host=data.get(CONF_BFF) or record.bff_host,
+                tenant_code=record.login_tenant_code, app_version=record.app_version,
+                accept_language=language)
+    except (OSError, requests.RequestException) as err:
+        # `LoginUnavailable` es un ConnectionError (OSError)
+        raise CannotConnect(str(err)) from err
     if not ok:
         return False, str(res)
     try:
@@ -202,9 +264,21 @@ class EbroConfigFlow(config_entries.ConfigFlow, domain=DOMAIN):
             user_input = {k: v for k, v in user_input.items() if k != SECTION_ADVANCED}
             user_input.update(avanzado)
             self._data.update(user_input)
-            ok, msg = await self.hass.async_add_executor_job(
-                _password_login, self.hass, self._data
-            )
+            # con otra marca, sus servidores y su canal (lo que el usuario no haya cambiado)
+            self._data = apply_brand_defaults(self._data)
+            try:
+                if brands.get(self._data.get(CONF_BRAND)).needs_default_env:
+                    self._data = await self.hass.async_add_executor_job(
+                        _default_env, self.hass, self._data)
+                ok, msg = await self.hass.async_add_executor_job(
+                    _password_login, self.hass, self._data
+                )
+            except CannotConnect as err:
+                ok, msg = False, str(err)
+                errors["base"] = "cannot_connect"
+            except BrandEnvUnsupported as err:
+                ok, msg = False, str(err)
+                errors["base"] = "brand_env"
             if ok:
                 d_ok, tu, vins, detail = await self.hass.async_add_executor_job(
                     _discover, self.hass, self._data
@@ -222,12 +296,15 @@ class EbroConfigFlow(config_entries.ConfigFlow, domain=DOMAIN):
                 _LOGGER.warning("Ebro: detección del vehículo fallida: %s", detail)
             else:
                 await self.hass.async_add_executor_job(_cleanup_pending, self.hass)
-                errors["base"] = "login_failed"
+                errors.setdefault("base", "login_failed")
                 reason = _reason_line(msg)
                 _LOGGER.warning("Ebro: acceso fallido: %s", msg)
 
-        # Campos normales: lo único que necesita un usuario de Ebro EU.
+        # Campos normales: lo único que necesita un usuario de Ebro EU. La marca va primero y
+        # por defecto es Ebro; Omoda/Jaecoo y Chery están sin probar desde esta integración.
         fields: dict[Any, Any] = {
+            vol.Optional(CONF_BRAND, default=brands.DEFAULT_BRAND): vol.In(
+                {key: record.name for key, record in brands.BRANDS.items()}),
             vol.Required(CONF_PHONE): str,
             vol.Required(CONF_PASSWORD): TextSelector(
                 TextSelectorConfig(type=TextSelectorType.PASSWORD)),
@@ -295,8 +372,10 @@ class EbroConfigFlow(config_entries.ConfigFlow, domain=DOMAIN):
         if not ok:
             await self.hass.async_add_executor_job(_cleanup_pending, self.hass)
             return self.async_abort(reason="token_move_failed")
+        marca = brands.get(self._data.get(CONF_BRAND))
+        titulo = "Ebro Auto" if marca.key == brands.DEFAULT_BRAND else marca.name
         return self.async_create_entry(
-            title=f"Ebro Auto ({vin})", data=self._data, options=options or {})
+            title=f"{titulo} ({vin})", data=self._data, options=options or {})
 
     # ── Reconfiguración del PIN (sin desmontar la integración) ──
     async def async_step_reconfigure(self, user_input: dict[str, Any] | None = None):
@@ -334,8 +413,12 @@ class EbroConfigFlow(config_entries.ConfigFlow, domain=DOMAIN):
         reason = ""
         if user_input is not None:
             data = {**entry.data, **user_input}
-            ok, msg = await self.hass.async_add_executor_job(
-                _password_login, self.hass, data)
+            try:
+                ok, msg = await self.hass.async_add_executor_job(
+                    _password_login, self.hass, data)
+            except CannotConnect as err:
+                ok, msg = False, str(err)
+                errors["base"] = "cannot_connect"
             if ok:
                 # mueve el token pendiente a la ruta definitiva del VIN y recarga
                 vin = entry.data.get(CONF_VIN, "")
@@ -345,7 +428,7 @@ class EbroConfigFlow(config_entries.ConfigFlow, domain=DOMAIN):
                 errors["base"] = "token_move_failed"
             else:
                 await self.hass.async_add_executor_job(_cleanup_pending, self.hass)
-                errors["base"] = "login_failed"
+                errors.setdefault("base", "login_failed")
                 reason = _reason_line(msg)
         schema = vol.Schema({
             vol.Required(CONF_PASSWORD): TextSelector(

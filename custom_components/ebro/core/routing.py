@@ -28,7 +28,8 @@ eso `clasifica()` pide siempre el contexto.
 **El valor por defecto es deliberadamente asimétrico.** Un código desconocido en
 `checkPassword` cae en la rama PIN (conservador: mejor proponer revisar el PIN que dejar
 al usuario sin remedio), mientras que en respuesta a un comando queda no bloqueante — no
-se inventa un fallo que el backend no ha declarado.
+se inventa un fallo que el backend no ha declarado. La AUSENCIA de código no es un código
+desconocido: no culpa al PIN en ningún contexto.
 """
 from __future__ import annotations
 
@@ -158,14 +159,21 @@ _OVERRIDE_CHECKPASSWORD: dict[str, Classification] = {
 # Código nunca visto. La asimetría es intencionada — ver el docstring del módulo.
 _DEFAULT_CHECKPASSWORD = _entry(reason=REASON_PIN, counts_for_lockout=True)
 _DEFAULT_COMMAND = _entry(outcome="unknown")
+# Sin código ninguno (página de error, cuerpo vacío, una pasarela): el backend no ha dicho nada
+# del PIN. NUNCA cuenta para el anti-bloqueo: culpar al PIN de una caída de la nube acercaría el
+# bloqueo real de la cuenta y marcaría como malo un PIN bueno.
+_NO_ANSWER = _entry(outcome="unknown")
 
 
 def classify(code, context: str) -> Classification:
     """Código del backend → qué hacer, en el contexto dado.
 
-    `code` puede ser `None` o no-cadena (respuesta ilegible): se normaliza.
+    `code` puede ser `None` o no-cadena (respuesta ilegible): se normaliza. Sin código no hay
+    clasificación que valga: neutra en los dos contextos (ver `_NO_ANSWER`).
     """
     key = str(code) if code is not None else ""
+    if not key:
+        return _NO_ANSWER
 
     if context == CONTEXT_CHECKPASSWORD:
         entry_ = _OVERRIDE_CHECKPASSWORD.get(key) or _TABLE.get(key)

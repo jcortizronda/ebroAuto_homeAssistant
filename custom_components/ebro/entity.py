@@ -7,7 +7,11 @@ un id no derivable del nombre (p. ej. los botones de comando = `ebro_<key>`) se 
 """
 from __future__ import annotations
 
+from collections.abc import Iterable
+
+from homeassistant.core import HomeAssistant, callback
 from homeassistant.exceptions import HomeAssistantError
+from homeassistant.helpers import entity_registry as er
 from homeassistant.helpers.entity import DeviceInfo
 from homeassistant.helpers.update_coordinator import CoordinatorEntity
 from homeassistant.util import slugify
@@ -19,7 +23,23 @@ from .vehicle.coordinator import EbroCoordinator
 # `field_on` vive ahora en `helpers.py` (junto a las demás conversiones sobre los datos del
 # coche) y se reexporta aquí: es el nombre por el que lo importan binary_sensor, switch,
 # cover, lock, climate y el coordinator.
-__all__ = ["EbroEntity", "EbroOptimisticMixin", "EbroRestoreStateMixin", "field_on"]
+__all__ = ["EbroEntity", "EbroOptimisticMixin", "EbroRestoreStateMixin", "field_on",
+           "remove_unsupported_entities"]
+
+
+@callback
+def remove_unsupported_entities(
+    hass: HomeAssistant, coordinator: EbroCoordinator, platform: str, suffixes: Iterable[str]
+) -> None:
+    """Borra del registro las entidades de funciones que el coche no tiene.
+
+    En el primer arranque los permisos aún no se conocen y se crean todas; tras la recarga, las
+    que sobran se quedarían como «no disponible»."""
+    registry = er.async_get(hass)
+    for suffix in suffixes:
+        entity_id = registry.async_get_entity_id(platform, DOMAIN, f"{coordinator.vin}_{suffix}")
+        if entity_id is not None:
+            registry.async_remove(entity_id)
 
 
 class EbroEntity(CoordinatorEntity[EbroCoordinator]):
@@ -70,7 +90,7 @@ class EbroEntity(CoordinatorEntity[EbroCoordinator]):
         self._attr_device_info = DeviceInfo(
             identifiers={(DOMAIN, coordinator.vin)},
             name=coordinator.vehicle_name or DEFAULT_VEHICLE_NAME,
-            manufacturer=coordinator.vehicle_brand or "Ebro",
+            manufacturer=coordinator.vehicle_brand or coordinator.brand_name,
             model=coordinator.vehicle_model or None,
         )
 

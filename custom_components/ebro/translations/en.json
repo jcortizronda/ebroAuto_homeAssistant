@@ -3,9 +3,10 @@
     "step": {
       "user": {
         "title": "Ebro Auto",
-        "description": "Introduce el teléfono y la contraseña de tu cuenta Ebro, y el PIN del vehículo. El VIN y el ID de cuenta se detectan solos. La sesión se renueva sola.{reason}",
+        "description": "Introduce el teléfono y la contraseña de tu cuenta, y el PIN del vehículo. El VIN y el ID de cuenta se detectan solos. La sesión se renueva sola.\n\n**Omoda / Jaecoo y Chery son experimentales**: usan la misma nube que Ebro con otras constantes, pero no se han probado desde esta integración. Con ellas puedes entrar con el teléfono o con el correo.{reason}",
         "data": {
-          "phone": "Teléfono de la cuenta",
+          "brand": "Marca",
+          "phone": "Teléfono de la cuenta (o correo: Omoda/Jaecoo y Chery)",
           "password": "Contraseña",
           "pin": "PIN del vehículo (comandos)",
           "area_code": "Prefijo de país (ej. 34)"
@@ -13,7 +14,7 @@
         "sections": {
           "avanzado": {
             "name": "Avanzado",
-            "description": "Servidores y canal de Ebro. Vienen ya rellenos con los valores correctos para Europa: no hace falta tocarlos salvo que uses otra región o te lo pidan para diagnosticar un problema.",
+            "description": "Servidores y canal. Vienen ya rellenos con los valores de Ebro para Europa; con otra marca se usan los suyos si no los cambias. No hace falta tocarlos salvo que te lo pidan para diagnosticar un problema.",
             "data": {
               "bff": "Servidor BFF",
               "tsp_host": "Servidor TSP",
@@ -63,7 +64,9 @@
       "login_failed": "Login fallido. Revisa teléfono/contraseña.",
       "no_vehicle": "Login OK pero no se encontró ningún vehículo.",
       "token_move_failed": "No se pudo guardar el token.",
-      "pin_required": "El PIN es obligatorio."
+      "pin_required": "El PIN es obligatorio.",
+      "cannot_connect": "Could not reach the Ebro server (it gave no answer about the credentials). Try again in a few minutes.",
+      "brand_env": "The brand's cloud returned a configuration this integration doesn't support (not the production one)."
     },
     "abort": {
       "already_configured": "This vehicle (VIN) is already configured.",
@@ -98,6 +101,10 @@
     "delegated_account": {
       "title": "Cuenta secundaria: los estados no se actualizan solos",
       "description": "Esta integración está usando una **cuenta secundaria**.\n\nCon esas cuentas el coche **no envía avisos por su cuenta**: ni puertas, ni cierre, ni maletero. Es una limitación del servidor de Ebro, no de la integración — la app oficial tampoco los recibe con una cuenta secundaria; lo que hace para parecer instantánea es preguntar cada pocos segundos.\n\n**Funciona con normalidad:** consultar el estado, la batería, la autonomía, la posición y los comandos (abrir, cerrar, climatización).\n\n**Para que los estados se actualicen solos**, en las opciones de la integración pon un número distinto de 0 en «Sondeo con el coche parado». Cuanto más bajo, antes se refleja un cambio, y más peticiones se hacen a la nube de Ebro.\n\n**Con la cuenta del titular** no hace falta nada de esto: los avisos llegan solos."
+    },
+    "mqtt_conflict": {
+      "title": "Ebro Auto: another client is using this account's car channel",
+      "description": "The car's MQTT channel was dropped several times in a few minutes, seconds after connecting. That happens when **another client uses the same account** at the same time (EVbro, another Home Assistant, a script): the Chery broker only allows one connection per account and kicks the previous one out.\n\nTo avoid a reconnection war with the broker, the integration **has stopped listening** to the car. Readings, polling and commands keep working; door/lock pushes don't arrive.\n\nStop the other client (or give it another account) and **reload the integration**."
     }
   },
   "options": {
@@ -182,12 +189,6 @@
       "porton_en_movimiento": {
         "name": "Portón en movimiento"
       },
-      "purificacion_de_aire": {
-        "name": "Purificación de aire"
-      },
-      "calefaccion_del_parabrisas": {
-        "name": "Calefacción del parabrisas"
-      },
       "sesion": {
         "name": "Sesión"
       },
@@ -222,6 +223,15 @@
       },
       "parar_carga": {
         "name": "Parar carga"
+      },
+      "calefaccion_rapida": {
+        "name": "Calefacción rápida"
+      },
+      "calefaccion_rapida_off": {
+        "name": "Calefacción rápida OFF"
+      },
+      "techo_ventilar": {
+        "name": "Ventilar techo"
       }
     },
     "climate": {
@@ -402,9 +412,6 @@
       "calefaccion_del_volante": {
         "name": "Calefacción del volante"
       },
-      "desempanado_del_parabrisas": {
-        "name": "Desempañado del parabrisas"
-      },
       "ventilacion_asiento_conductor": {
         "name": "Ventilación asiento conductor"
       },
@@ -416,6 +423,18 @@
       },
       "ventilacion_asiento_tras_izquierdo": {
         "name": "Ventilación asiento tras. izquierdo"
+      },
+      "parabrisas_termico": {
+        "name": "Parabrisas térmico"
+      },
+      "purificador_de_aire": {
+        "name": "Purificador de aire"
+      },
+      "desempanar_parabrisas": {
+        "name": "Desempañar parabrisas"
+      },
+      "salida_programada": {
+        "name": "Salida programada"
       }
     },
     "time": {
@@ -424,6 +443,9 @@
       },
       "duracion_de_la_carga": {
         "name": "Duración de la carga"
+      },
+      "hora_de_salida": {
+        "name": "Hora de salida"
       }
     }
   },

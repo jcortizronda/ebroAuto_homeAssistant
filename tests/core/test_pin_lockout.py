@@ -9,7 +9,11 @@ from __future__ import annotations
 from freezegun.api import FrozenDateTimeFactory
 import pytest
 
-from custom_components.ebro.core.pin_lockout import PinLockedError, PinLockout
+from custom_components.ebro.core.pin_lockout import (
+    PinLockedError,
+    PinLockout,
+    PinRejectedError,
+)
 
 
 def _falla(lockout: PinLockout) -> None:
@@ -121,11 +125,47 @@ def test_la_ventana_se_reinicia_con_el_siguiente_fallo(
     _falla(lockout)  # vuelve a fallar: bloquea otra vez, con el reloj reiniciado
     assert lockout.is_locked() is True
 
-    freezer.tick(599)
-    assert lockout.is_locked() is True  # 1200 s desde el primero, solo 599 desde el último
+    freezer.tick(601)
+    # a los 601 s SIGUE bloqueado: el tercer fallo duplica la ventana (1200 s)
+    assert lockout.is_locked() is True
 
-    freezer.tick(2)
+    freezer.tick(600)
     assert lockout.is_locked() is False
+
+
+def test_cada_fallo_por_encima_del_umbral_duplica_la_ventana_hasta_un_dia(
+    freezer: FrozenDateTimeFactory,
+) -> None:
+    lockout = PinLockout(max_failures=2, window_s=600)
+    ventanas = []
+    for _ in range(12):
+        _falla(lockout)
+        ventanas.append(lockout.current_window_s())
+        freezer.tick(lockout.current_window_s() + 1)
+
+    assert ventanas[:6] == [600, 600, 1200, 2400, 4800, 9600]
+    assert ventanas[-1] == 86400
+    lockout.reset()
+    assert lockout.current_window_s() == 600
+
+
+def test_un_pin_rechazado_no_se_vuelve_a_probar_hasta_reconfigurarlo() -> None:
+    lockout = PinLockout(max_failures=5, window_s=600)
+    with lockout.attempt("111111") as intento:
+        intento.record_failure()
+    assert lockout.was_rejected("111111") and not lockout.is_locked()
+
+    with pytest.raises(PinRejectedError), lockout.attempt("111111"):
+        pytest.fail("no se debe contactar con el backend")
+
+    with lockout.attempt("222222") as intento:
+        intento.success()
+    assert lockout.was_rejected("111111") and not lockout.was_rejected("222222")
+
+    lockout.reset()
+    with lockout.attempt("111111") as intento:
+        intento.success()
+    assert not lockout.was_rejected("111111")
 
 
 def test_reset_desbloquea_de_inmediato() -> None:

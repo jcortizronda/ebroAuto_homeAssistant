@@ -8,19 +8,27 @@ leen de aquí. Comandos/despertar/sonda/sesión se delegan al "núcleo de protoc
 from __future__ import annotations
 
 import asyncio
+from datetime import timedelta
+import functools
 import logging
+import os
+import threading
 import time
 
 from homeassistant.core import HomeAssistant, callback
 from homeassistant.exceptions import HomeAssistantError
-from homeassistant.helpers.event import async_call_later
+from homeassistant.helpers.event import async_call_later, async_track_time_interval
 from homeassistant.helpers.update_coordinator import DataUpdateCoordinator
 from homeassistant.util import dt as dt_util
 
 from ..const import (
+    COMMAND_BUSY_RETRIES,
+    COMMAND_BUSY_WAIT_S,
     COMMAND_QUEUE_WAIT,
+    COMMAND_SESSION_RETRIES,
     COMMAND_SETTLE_S,
     COMMAND_SETTLE_STEP_S,
+    CONF_BRAND,
     CONF_PLUGGED_WAIT_MAX,
     CONF_POLL_CHARGING,
     CONF_POLL_MOVING,
@@ -28,6 +36,7 @@ from ..const import (
     CONF_POLL_PARKED,
     CONF_POLL_PLUGGED,
     CONF_VEHICLE_NAME,
+    DATA_DENIED_PERMISSIONS,
     DATA_VEHICLE_BRAND,
     DATA_VEHICLE_FIELDS,
     DATA_VEHICLE_FLAGS,
@@ -35,6 +44,7 @@ from ..const import (
     DATA_VEHICLE_PROBE_VERSION,
     DATA_VEHICLE_SOURCE,
     DEFAULT_AWAKE_WINDOW,
+    DEFAULT_CLIMA_DURATION_MIN,
     DEFAULT_PLUGGED_WAIT_MAX_MIN,
     DEFAULT_POLL_CHARGING_MIN,
     DEFAULT_POLL_MOVING_IDLE_MIN,
@@ -43,13 +53,18 @@ from ..const import (
     DEFAULT_POLL_PLUGGED_MIN,
     DOMAIN,
     HV_WAIT_ATTEMPTS,
+    MQTT_CONFLICT_SESSIONS,
+    MQTT_CONFLICT_SHORT_S,
+    MQTT_CONFLICT_WINDOW_S,
+    PERMISSIONS_REFRESH_S,
     POLL_WAKE_WAIT,
     VEHICLE_BRAND,
     VEHICLE_PROBE_VERSION,
 )
-from ..helpers import field_on, realtime, to_float, truncate_status
+from ..core import brands
+from ..helpers import fast_gun_on, field, field_on, realtime, to_float, truncate_status
 from ..models import ChargePreferences, EbroConfigEntry
-from . import certificates, charging
+from . import certificates, charging, departure
 from .config import VehicleConfig, build_ctx
 from .monitor import DiagMonitor
 from .mqtt_client import EbroMqttClient, MqttConfig
@@ -67,10 +82,30 @@ from .telemetry import (
 )
 from .timers import (
     AWAKE,
+    PERMISSIONS,
     TimerRegistry,
 )
 
 _LOGGER = logging.getLogger(__name__)
+
+def _one_conversation(func):
+    """Una conversación con la nube a la vez por entrada (sonda, consultas y órdenes).
+
+    Cada `/auth/login` de una cuenta deja sin valor el userToken del anterior: si dos
+    conversaciones se cruzan (sonda + orden, sonda + consulta del plan de carga) a una le
+    responden A00000. Visto en EVbro el 21 y 22-11-2026: lecturas vacías y órdenes con HTTP 401
+    A00000 segundos después de otra, que repetidas al rato entraban [DUDA: deducido de la
+    coincidencia de tiempos]. La app oficial abierta a la vez hace lo mismo desde fuera, y eso
+    no se puede evitar. RLock: la orden de respaldo del despertar corre en el mismo hilo."""
+    @functools.wraps(func)
+    def wrapper(self, *args, **kwargs):
+        with self._cloud_lock:
+            return func(self, *args, **kwargs)
+    return wrapper
+
+
+# `hass.data[DOMAIN][PIN_LOCKOUTS_KEY]`: el anti-bloqueo del PIN de cada cuenta, por tUserId
+PIN_LOCKOUTS_KEY = "pin_lockouts"
 
 # Marcas de tiempo del payload realtime ordenadas por FIABILIDAD, que no es el orden de
 # `CLOCK_FIELDS` (ese existe para IGNORARLAS todas al calcular la huella del contenido).
@@ -111,6 +146,8 @@ class EbroCoordinator(DataUpdateCoordinator):
         self.vehicle_name = override or data.get(CONF_VEHICLE_NAME) or None
         self.vehicle_model = data.get(DATA_VEHICLE_MODEL) or None
         self.vehicle_brand = data.get(DATA_VEHICLE_BRAND) or None
+        #: el fabricante del dispositivo: el de la marca de la cuenta (Ebro sin marca)
+        self.brand_name = brands.get(data.get(CONF_BRAND)).name if data.get(CONF_BRAND) else VEHICLE_BRAND
 
         # La configuración la transporta el `CoreCtx` (ver `_build_ctx`), pasado por argumento,
         # no `os.environ`. Dos consecuencias concretas:
@@ -149,6 +186,7 @@ class EbroCoordinator(DataUpdateCoordinator):
         # (→ hace falta un reload) o solo `entry.data` (→ sin reload). Ver
         # `_async_options_updated` en __init__.py.
         self.applied_options = dict(opt)
+        self._cloud_lock = threading.RLock()  # ver `_one_conversation`
         self._cmd_gate = asyncio.Lock()  # serializa los comandos: el coche ejecuta uno cada vez (cola, no rechazo)
         # Estado en vivo del coche (telemetría, posición, «cuándo habló»). El lock que lo
         # protege de los tres hilos que lo tocan — paho, executor y bucle de eventos — vive
@@ -158,6 +196,7 @@ class EbroCoordinator(DataUpdateCoordinator):
                      "awake": False, "car_connected": False,
                      "car_subscribed": None, "car_subscribe_detail": None,
                      "charge_schedule": None,
+                     "departure_schedule": None,
                      "car_topic": None,
                      "session_ok": None, "session_detail": "",
                      # — sensores de diagnóstico —
@@ -184,6 +223,10 @@ class EbroCoordinator(DataUpdateCoordinator):
         # taskId, que deben sobrevivir de un comando a otro.
         self._ctx = None
         self._mqtt_up_ts = 0.0   # instante de la última conexión MQTT (uptime en el monitor)
+        # salvaguarda del choque de clientId: inicio de la sesión viva y finales de las cortas
+        self._mqtt_session_ts = 0.0
+        self._mqtt_short_sessions: list[float] = []
+        self.mqtt_conflict = False
         # Salud de la sesión y del PIN: keep-alive, reauth, aviso persistente y Repair. Recibe
         # callbacks en vez del coordinator entero, para que se vea qué necesita de él.
         # El bucle de sondeo: cuándo se le pregunta al coche. Ver `polling.py`.
@@ -258,7 +301,11 @@ class EbroCoordinator(DataUpdateCoordinator):
     # ───────────────── ciclo de vida MQTT del coche ─────────────────
     async def async_start(self) -> None:
         """Inicia la conexión MQTT al coche (paho corre en su propio hilo)."""
+        from homeassistant.helpers import issue_registry as ir
+
         await self.async_setup_diag()
+        # un choque de clientId anterior se da por resuelto al recargar: se vuelve a intentar
+        ir.async_delete_issue(self.hass, DOMAIN, f"mqtt_conflict_{self.entry.entry_id}")
         await self.hass.async_add_executor_job(self._connect_car)
 
     # ───────────────── monitor de diagnóstico (desarrollador) ─────────────────
@@ -267,6 +314,15 @@ class EbroCoordinator(DataUpdateCoordinator):
         await self._diag_monitor.async_setup()
 
     # ───────────────── sesión (delegada en SessionManager) ─────────────────
+    @callback
+    def async_start_permissions_refresh(self) -> None:
+        """Lee los permisos ahora (en segundo plano) y luego una vez al día. Una llamada al BFF:
+        no despierta el coche. El timer vive en el registro, así que el apagado lo cancela."""
+        self.hass.async_create_background_task(
+            self.async_refresh_permissions(), f"{DOMAIN}_permissions")
+        self.timers.arm(PERMISSIONS, lambda: async_track_time_interval(
+            self.hass, self.async_refresh_permissions, timedelta(seconds=PERMISSIONS_REFRESH_S)))
+
     def async_start_keepalive(self) -> None:
         """Arranca el refresco periódico de sesión. Ver `session_manager.SessionManager`."""
         self.session.start_keepalive()
@@ -409,6 +465,7 @@ class EbroCoordinator(DataUpdateCoordinator):
         # tres que la sonda ya hace, y solo cuando la sonda corre — que es lo que el usuario
         # controla con el interruptor y con los intervalos.
         await self.async_refresh_charge_schedule()
+        await self.async_refresh_departure_schedule()
         self.polling.schedule_next()
 
     def _connect_car(self) -> None:
@@ -433,6 +490,8 @@ class EbroCoordinator(DataUpdateCoordinator):
     # eventos por su cuenta (call_soon_threadsafe), y el monitor de diagnóstico escribe en su
     # propio hilo, así que ninguno toca Home Assistant directamente.
     def _on_mqtt_connected(self, ok: bool, rc) -> None:
+        if ok:
+            self._mqtt_session_ts = time.time()
         self._update({"car_connected": ok})
         if self._diag is not None:
             self._mqtt_up_ts = time.time()
@@ -453,11 +512,52 @@ class EbroCoordinator(DataUpdateCoordinator):
 
     def _on_mqtt_disconnected(self, rc) -> None:
         self._update({"car_connected": False})
+        self._note_mqtt_session_end(time.time())
         if self._diag is not None:
             # uptime de la sesión recién caída: sesiones cortísimas = flapping.
             up = round(time.time() - self._mqtt_up_ts, 1) if self._mqtt_up_ts else None
             self._mqtt_up_ts = 0.0
             self._diag.record("mqtt_conn", event="disconnect", rc=str(rc), uptime_s=up)
+
+    def _note_mqtt_session_end(self, now: float) -> None:
+        """Cuenta las sesiones MQTT cortísimas. Hilo de paho.
+
+        Varias seguidas son la firma de OTRO cliente con el mismo clientId (EVbro, otra
+        instancia de HA, un script) echándonos y siendo echado por nosotros. Seguir reconectando
+        no lo arregla: solo martillea el broker de Chery. Se para y se avisa."""
+        if not self._mqtt_session_ts:
+            return
+        duracion = now - self._mqtt_session_ts
+        self._mqtt_session_ts = 0.0
+        if duracion >= MQTT_CONFLICT_SHORT_S:
+            return
+        self._mqtt_short_sessions = [
+            t for t in self._mqtt_short_sessions if now - t < MQTT_CONFLICT_WINDOW_S] + [now]
+        if len(self._mqtt_short_sessions) >= MQTT_CONFLICT_SESSIONS and not self.mqtt_conflict:
+            self.mqtt_conflict = True
+            _LOGGER.warning(
+                "[auto] %s sesiones MQTT de menos de %s s en %s min: otro cliente usa el mismo "
+                "clientId (EVbro u otra instancia con esta cuenta). Se deja de conectar.",
+                len(self._mqtt_short_sessions), MQTT_CONFLICT_SHORT_S, MQTT_CONFLICT_WINDOW_S // 60)
+            self.hass.loop.call_soon_threadsafe(self._async_stop_mqtt_on_conflict)
+
+    @callback
+    def _async_stop_mqtt_on_conflict(self) -> None:
+        from homeassistant.helpers import issue_registry as ir
+
+        ir.async_create_issue(
+            self.hass, DOMAIN, f"mqtt_conflict_{self.entry.entry_id}",
+            is_fixable=False,
+            severity=ir.IssueSeverity.WARNING,
+            translation_key="mqtt_conflict",
+        )
+        # el disconnect hace join del hilo de paho: fuera de él y fuera del bucle de eventos
+        self.hass.async_add_executor_job(self._disconnect_car)
+
+    def _disconnect_car(self) -> None:
+        car, self._car = self._car, None
+        if car is not None:
+            car.disconnect()
 
     def async_stop(self) -> None:
         """[MED] Apagado MQTT. Bloqueante (loop_stop hace join del hilo paho) → llamado en
@@ -568,8 +668,11 @@ class EbroCoordinator(DataUpdateCoordinator):
         # desconectarse (posible carga o fin de carga). Sin ninguno de los dos, el bucle se
         # relaja solo en su próxima reprogramación por tiempo.
         trigger = self.polling.note_message(now)
-        if "chargeGunState" in data:
-            self.polling.note_plug_change(bool(field_on(data["chargeGunState"])), now)
+        if "chargeGunState" in data or "fastChargingGunStatus" in data:
+            # cualquiera de las dos tomas (ver helpers.cable_connected)
+            plugged = (bool(field_on(data.get("chargeGunState")))
+                       or bool(fast_gun_on(data.get("fastChargingGunStatus"))))
+            self.polling.note_plug_change(plugged, now)
             trigger = True
         # respeta el switch "Actualización automática" (y el stop); no dispares en confirmaciones.
         if trigger and not message.is_confirmation and self.poll_enabled and not self.timers.closing:
@@ -603,13 +706,19 @@ class EbroCoordinator(DataUpdateCoordinator):
         """Construye el `CoreCtx` de ESTE vehículo. La fábrica es única (`vehicle_config`),
         compartida con el config flow; aquí solo se aportan las rutas por VIN.
 
-        El taskId se guarda en la carpeta de configuración y por VIN: así sobrevive a las
-        actualizaciones de HACS y no se comparte entre vehículos."""
-        return build_ctx(
-            self.config,
-            token_path=self.token_path,
-            taskid_file=self.hass.config.path(f"{DOMAIN}_{self.vin}_taskid.txt"),
-        )
+        El fichero del taskId (`taskid_file`) no se lee nunca: un taskId copiado ahí se saltaría
+        la comprobación del PIN, y nada de la integración lo escribe.
+
+        El anti-bloqueo del PIN es UNO POR CUENTA (`tUserId`), compartido por las entradas de
+        sus coches: cada `checkPassword` fallido suma en el MISMO contador de Chery, así que con
+        un contador por coche cada uno gastaba sus intentos por separado. Vive en `hass.data`
+        para que sobreviva también a la recarga de una entrada."""
+        ctx = build_ctx(self.config, token_path=self.token_path, taskid_file=os.devnull,
+                        language=self.hass.config.language)
+        if ctx.tuserid:
+            lockouts = self.hass.data.setdefault(DOMAIN, {}).setdefault(PIN_LOCKOUTS_KEY, {})
+            ctx.state.lockout = lockouts.setdefault(ctx.tuserid, ctx.state.lockout)
+        return ctx
 
     @property
     def ctx(self):
@@ -660,6 +769,12 @@ class EbroCoordinator(DataUpdateCoordinator):
                 translation_domain=DOMAIN,
                 translation_key="car_busy",
             ) from err
+        if self.unsupported(key):
+            # una orden que la nube SABE que este coche no tiene no se envía (sus entidades no
+            # se crean; esto cubre servicios y llamadas directas)
+            self._cmd_gate.release()
+            raise HomeAssistantError(
+                f"La nube de Ebro dice que este coche no tiene esa función ({key}).")
         t0 = time.monotonic()
         try:
             res = await self.hass.async_add_executor_job(self._send_command, key, params)
@@ -692,6 +807,7 @@ class EbroCoordinator(DataUpdateCoordinator):
         self.hass.async_create_background_task(_hold_then_release(), f"{DOMAIN}_cmd_settle")
         return res
 
+    @_one_conversation
     def _send_command(self, key: str, params: dict | None = None) -> str:
         from ..core import commands as CMD
         msgs: list[str] = []
@@ -702,8 +818,121 @@ class EbroCoordinator(DataUpdateCoordinator):
             msgs.append(str(m))
             publish(m)
 
-        CMD.send(self.ctx, key, emit=emit, params=params)
+        ocupado = sesion = 0
+        while True:
+            try:
+                CMD.send(self.ctx, key, emit=emit, params=params, denied=self.denied_permissions)
+                break
+            except CMD.CommandError as err:
+                # el coche atiende una orden cada vez: no se ha ejecutado, se espera y se reenvía
+                if err.code == "A00082" and ocupado < COMMAND_BUSY_RETRIES:
+                    ocupado += 1
+                    emit(f"coche ocupado → reintento en {COMMAND_BUSY_WAIT_S} s "
+                         f"({ocupado}/{COMMAND_BUSY_RETRIES})…")
+                    time.sleep(COMMAND_BUSY_WAIT_S)
+                    continue
+                # A00000 justo tras otro login de la cuenta: la sesión pisada, una vez más
+                if err.code == "A00000" and sesion < COMMAND_SESSION_RETRIES:
+                    sesion += 1
+                    emit("sesión rechazada (A00000) → reintento una vez…")
+                    continue
+                raise
         return msgs[-1] if msgs else "enviado"
+
+    def air_command_params(self) -> dict:
+        """`temperature` y `times` para el purificador y el desempañado.
+
+        Las dos órdenes son campos de `airControl` y ENCIENDEN el clima: la app manda la
+        temperatura que el coche tiene fijada (`frontSetTempLeft`), porque otra cambiaría la del
+        clima. En grados enteros, como EVbro desde el 05-12-2026: el coche devuelve en la
+        consigna el medio grado pedido (20,5…) pero trabaja con el entero de abajo. Sin lectura
+        del coche, la temperatura por defecto del clima."""
+        from ..climate import DEFAULT_TEMP, MAX_TEMP, MIN_TEMP
+
+        fijada = to_float(field(self.data, "frontSetTempLeft"))
+        grados = int(fijada) if fijada is not None and MIN_TEMP <= fijada <= MAX_TEMP else int(DEFAULT_TEMP)
+        duracion = int(self.preferences.clima_duration or DEFAULT_CLIMA_DURATION_MIN)
+        return {"temperature": f"{grados}.0", "times": str(duracion)}
+
+    # ───────────────── permisos de la cuenta sobre el coche ─────────────────
+    @property
+    def denied_permissions(self) -> frozenset[int] | None:
+        """Lo que la nube deniega a este coche (`core/permissions.py`), o None si no se sabe.
+
+        Sale de la entrada, no de una consulta en el arranque: las entidades se crean con lo
+        que había, y la consulta (en segundo plano y cada día) solo recarga si cambia QUÉ
+        entidades sobran."""
+        stored = self.entry.data.get(DATA_DENIED_PERMISSIONS)
+        return frozenset(int(i) for i in stored) if isinstance(stored, list) else None
+
+    def unsupported(self, key: str) -> bool:
+        """La nube SABE que este coche no tiene esta orden. Sin lista, nada lo es (falla abierto:
+        ocultar un mando que funciona por una suposición sería peor que dejar que la nube diga
+        A00084)."""
+        from ..core import permissions
+
+        return permissions.unsupported(key, self.denied_permissions)
+
+    async def async_refresh_permissions(self, _now=None) -> None:
+        """Relee `queryVehicleAuthority` y lo guarda en la entrada. Best-effort: un fallo deja
+        lo que había y nunca hace fallar una lectura ni una orden."""
+        from ..core import catalog, permissions
+
+        try:
+            denied = await self.hass.async_add_executor_job(self._query_denied)
+        except Exception as err:   # best-effort: lo que había sigue valiendo
+            _LOGGER.debug("[permisos] no se pudieron leer: %s", err)
+            return
+        if denied is None:
+            _LOGGER.debug("[permisos] respuesta ilegible; se conserva lo que había")
+            return
+        anterior = self.denied_permissions
+        if anterior == denied:
+            return
+        sobraban = permissions.unsupported_commands(catalog.CMD_MAP, anterior)
+        sobran = permissions.unsupported_commands(catalog.CMD_MAP, denied)
+        _LOGGER.debug("[permisos] %s denegados; órdenes que este coche no tiene: %s",
+                      len(denied), sobran)
+        self.hass.config_entries.async_update_entry(
+            self.entry, data={**self.entry.data, DATA_DENIED_PERMISSIONS: sorted(denied)})
+        if sobran != sobraban:
+            # cambian las entidades que hay que crear: solo una recarga lo refleja
+            self.hass.config_entries.async_schedule_reload(self.entry.entry_id)
+
+    @_one_conversation
+    def _query_denied(self):
+        from ..core import permissions, wake
+
+        wake._bff_login(self.ctx)
+        return permissions.query_denied(self.ctx)
+
+    async def async_refresh_departure_schedule(self) -> None:
+        """Relee la salida programada del coche y la publica. Best-effort, como la de carga."""
+        payload = await self.hass.async_add_executor_job(self._query_departure_schedule)
+        salida = departure.parse_departure(payload)
+        if salida is not None:
+            self._update({"departure_schedule": salida})
+
+    @_one_conversation
+    def _query_departure_schedule(self):
+        from ..core import commands as CMD
+        try:
+            return CMD.query_departure_schedule(self.ctx)
+        except Exception as err:
+            _LOGGER.debug("[salida] no se pudo leer la salida programada del coche: %s", err)
+            return None
+
+    async def async_departure_params(self, enabled: bool) -> dict:
+        """Lo que se manda al encender o apagar la salida programada: la hora de «Hora de salida»
+        y los días que tiene el coche.
+
+        Los días se releen justo antes, porque la orden los sobrescribe y pueden haberse cambiado
+        desde la app. La lectura NO se publica: «Hora de salida» adoptaría la hora del coche y
+        pisaría la que el usuario acaba de poner. Si falla, valen los últimos días leídos."""
+        payload = await self.hass.async_add_executor_job(self._query_departure_schedule)
+        salida = departure.parse_departure(payload) or self.data.get("departure_schedule")
+        return departure.build_departure(
+            self.preferences.departure_minutes, enabled, salida.days if salida else ())
 
     async def async_refresh_charge_schedule(self) -> None:
         """Relee la programación de carga del coche y la publica.
@@ -714,6 +943,7 @@ class EbroCoordinator(DataUpdateCoordinator):
         if horario is not None:
             self._update({"charge_schedule": horario})
 
+    @_one_conversation
     def _query_charge_schedule(self):
         from ..core import commands as CMD
         try:
@@ -726,6 +956,7 @@ class EbroCoordinator(DataUpdateCoordinator):
         """Estado de la alarma vía REST (solo lectura); None si no está disponible."""
         return await self.hass.async_add_executor_job(self._query_theft)
 
+    @_one_conversation
     def _query_theft(self) -> int | None:
         from ..core import commands as CMD
         return CMD.query_theft_switch(self.ctx)
@@ -812,6 +1043,7 @@ class EbroCoordinator(DataUpdateCoordinator):
                 charging=self.polling.is_charging(), soc=self.current_soc()):
             self.hass.async_create_task(self.async_stop_charge_via_schedule())
 
+    @_one_conversation
     def _probe(self, force: bool = False) -> None:
         """La lectura de solo lectura del canal realtime. Corre en el executor.
 
@@ -1112,8 +1344,8 @@ class EbroCoordinator(DataUpdateCoordinator):
                 return None
             return {CONF_VEHICLE_NAME: info["name"],
                     DATA_VEHICLE_MODEL: info["model"],
-                    # La marca es constante: esta integración es solo para Ebro.
-                    DATA_VEHICLE_BRAND: VEHICLE_BRAND,
+                    # La marca la da la nube de la cuenta (core/brands.py), no la respuesta.
+                    DATA_VEHICLE_BRAND: self.brand_name,
                     # Solo para el informe de diagnóstico; ver `core.vehicles`.
                     DATA_VEHICLE_SOURCE: vehicles.source_list(respuesta, self.vin),
                     DATA_VEHICLE_FIELDS: vehicles.entry_fields(respuesta, self.vin),

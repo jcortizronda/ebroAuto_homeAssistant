@@ -130,6 +130,29 @@ def field(data: Mapping[str, Any] | None, key: str) -> Any:
     return value
 
 
+def fast_gun_on(value: Any) -> bool | None:
+    """`fastChargingGunStatus`: 0 = desconectada, 1 y 2 = la toma de CARGA RÁPIDA conectada.
+    `None` si el campo está ausente."""
+    if value is None or str(value).strip() in _ABSENT:
+        return None
+    return is_code(value, 1) or is_code(value, 2)
+
+
+def cable_connected(data: Mapping[str, Any] | None) -> bool | None:
+    """Hay un cable de carga conectado: el de alterna (`chargeGunState`) O la toma rápida.
+
+    En un cargador rápido el coche deja `chargeGunState=0` y marca solo
+    `fastChargingGunStatus=1`: un S700 cargó así 45 minutos a 15-22 kW el 07-12-2026, y lo mismo
+    en todas las lecturas con la toma rápida de los 30 días anteriores (cuatro coches, S700 y
+    S800; datos de EVbro). Sin esto una carga rápida salía como «cable desconectado».
+    `None` si el coche no ha dicho nada de ninguno de los dos."""
+    ac = field_on(field(data, "chargeGunState"))
+    fast = fast_gun_on(field(data, "fastChargingGunStatus"))
+    if ac is None and fast is None:
+        return None
+    return bool(ac) or bool(fast)
+
+
 def realtime_field(data: Mapping[str, Any] | None, field_name: str) -> str | None:
     """Valor en crudo de un campo `realtime`, o `None` si está ausente/vacío."""
     value = realtime(data).get(field_name)

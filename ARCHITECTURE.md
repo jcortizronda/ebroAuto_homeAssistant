@@ -13,6 +13,17 @@ el diseño:
   del vehículo; lo que hace es competir con la app oficial, porque la nube de Chery solo admite
   una sesión por cuenta. Quien sí despierta el coche son los comandos.
 
+Ebro, Omoda/Jaecoo y Chery (Tiggo) en Europa comparten ese software de nube con constantes
+distintas (`core/brands.py`). Ebro es la marca probada; las otras dos están portadas y sin probar
+desde aquí. Una entrada sin marca es de Ebro y su `CoreCtx` es exactamente el de siempre.
+
+**`core/` es compartido con EVbro**, un servidor del mismo autor que guarda una copia casi
+idéntica. La regla: una corrección de protocolo se hace en uno y se porta al otro. Los módulos
+que nacieron allí (`brands.py`, `default_env.py`, `permissions.py`, `ebro_account.py`,
+`ebro_reset.py`) se copiaron **tal cual**, en inglés y con líneas largas (E501 desactivado solo
+para ellos en `pyproject.toml`), para poder compararlos con un diff. `tests/core/test_goldens.py`
+fija byte a byte lo que se manda a la nube de Ebro: si falla, ha cambiado la petición real.
+
 ## Estructura
 
 ```
@@ -59,11 +70,15 @@ coche ──MQTT──▶ vehicle/mqtt_client.py    conecta, suscribe, entrega b
 usuario ──▶ switch/button/lock…     _run_command(): muestra ya el estado objetivo
                    │                (optimista), la UI no se queda quieta
                    ▼
-        coordinator.async_send_command    cola: el coche ejecuta uno cada vez
-                   │
+        coordinator.async_send_command    cola: el coche ejecuta uno cada vez;
+                   │                      una orden que la nube niega al coche no sale
                    ▼  en executor, nunca en el bucle de eventos
-        core/commands.send ──▶ core/taskid.py    ¿taskId en caché? si no,
-                   │                             checkPassword con el PIN
+        coordinator._send_command         una conversación con la nube a la vez por
+                   │                      entrada; reintenta A00082 (×2, 6 s) y A00000 (×1)
+                   ▼
+        core/commands.send ──▶ core/taskid.py    ¿taskId en caché (misma cuenta y PIN)?
+                   │                             si no, checkPassword con el PIN
+                   │  core/permissions.py: el cuerpo pierde lo que el coche no tiene
                    ▼
         core/http.signed_post ──▶ coche
                    │
@@ -78,7 +93,9 @@ usuario ──▶ switch/button/lock…     _run_command(): muestra ya el estado
 ```
 
 El coche confirma aparte, por MQTT, con un push `110x` que entra por el recorrido anterior. Por
-eso una entidad optimista se corrige sola cuando el coche no pudo ejecutar.
+eso una entidad optimista se corrige sola cuando el coche no pudo ejecutar. Una respuesta de la
+nube SIN `code` (una pasarela caída, un cuerpo que no es JSON) no se da por buena: `send` lanza
+`UNCONFIRMED_MESSAGE` («mira el coche antes de repetirla») y la entidad deshace el optimismo.
 
 ## Los módulos
 
@@ -87,7 +104,7 @@ eso una entidad optimista se corrige sola cuando el coche no pudo ejecutar.
 | Archivo | |
 |---|---|
 | `__init__.py` | Arranque y parada: certificados, sesión, MQTT, timers, plataformas. |
-| `config_flow.py` | Alta (teléfono + contraseña → descubrir VIN), reautenticación, opciones. |
+| `config_flow.py` | Alta (marca + teléfono o correo + contraseña → descubrir VIN), reautenticación, opciones. |
 | `diagnostics.py` | «Descargar diagnóstico», con lo sensible ya ocultado. |
 | `repairs.py` | Arregla el aviso de PIN erróneo sin desmontar la integración. |
 | `services.py` | `ebro.programar_carga`: hora, duración y activación en una llamada. |
@@ -111,10 +128,11 @@ eso una entidad optimista se corrige sola cuando el coche no pudo ejecutar.
 | `poll_policy.py` | Dadas unas condiciones, qué estado y cada cuántos minutos. Puro. |
 | `polling.py` | Lee condiciones, programa y reprograma el bucle de sondeo. |
 | `charging.py` | Carga programada y límite de batería por software. |
+| `departure.py` | Salida programada: leer `travelQuery` y construir `appointmentTravel`. |
 | `session_manager.py` | Keep-alive, reautenticación, aviso persistente, Repair del PIN. |
 | `certificates.py` | De dónde salen los certificados mutual-TLS. |
 | `cert_bundle.py` | Desofusca el bundle por región (`certs/store.json`). |
-| `config.py` | El config entry parseado. Única fábrica del `CoreCtx`. |
+| `config.py` | El config entry parseado. Única fábrica del `CoreCtx`, con las constantes de la marca. |
 | `timers.py` | Registro de timers. Tras `close()` ninguno puede rearmarse. |
 | `diag.py`, `monitor.py` | Monitor de diagnóstico y su ciclo de vida. |
 
@@ -124,9 +142,12 @@ eso una entidad optimista se corrige sola cuando el coche no pudo ejecutar.
 |---|---|
 | `context.py` | `CoreCtx`: configuración y estado de un vehículo, pasado por argumento. |
 | `catalog.py` | Repertorio de comandos: endpoint y cuerpo de cada uno. |
-| `commands.py` | Envío, con un reintento si el taskId caducó. |
+| `commands.py` | Envío, con un reintento si el taskId caducó; lecturas de carga, salida y alarma. |
 | `taskid.py` | Cómo se consigue un taskId. Ver la nota sobre el PIN más abajo. |
 | `pin_lockout.py` | Anti-bloqueo del PIN. Solo se entra por `attempt()`. |
+| `permissions.py` | `queryVehicleAuthority` como ids denegados; qué órdenes no tiene el coche y el cuerpo recortado. De EVbro. |
+| `brands.py`, `default_env.py` | Constantes de cada marca; canal y país de una cuenta Chery. De EVbro. |
+| `ebro_account.py`, `ebro_reset.py` | Cambiar contraseña, PIN y apodo; restablecer por SMS. De EVbro; la integración no los usa todavía. |
 | `routing.py` | Tabla de códigos del backend → éxito, remedio, bloqueo, reintento. |
 | `errors.py`, `codes.py` | El error de comando; los códigos como frases legibles. |
 | `http.py` | Las dos formas de hablar con el backend (BFF y TSP) y sus timeouts. |
@@ -323,7 +344,55 @@ el texto del mensaje.
 **Cada PIN erróneo acerca el bloqueo de la cuenta.** `checkPassword` incrementa un contador del
 lado de Chery, y ese bloqueo no se resuelve desde Home Assistant. Por eso `core/taskid.py`
 falla antes de tocar el backend si el PIN está vacío, reutiliza el taskId mientras siga vivo, y
-serializa el intento entero dentro de `PinLockout.attempt()`.
+serializa el intento entero dentro de `PinLockout.attempt()`. Además, como aquí casi todo usa el
+PIN GUARDADO:
+
+* cada fallo por encima del umbral **duplica la ventana** (10 min, 20, 40… hasta 24 h);
+* un PIN que la nube rechazó **no se vuelve a enviar** (se guarda su huella, nunca el PIN) hasta
+  reconfigurarlo o hasta que se acepte otro;
+* el anti-bloqueo es **uno por cuenta** (`tUserId`), compartido por las entradas de sus coches y
+  vivo a través de las recargas (`hass.data`);
+* un fallo de **red** al comprobar el PIN, o una respuesta sin código, **no culpa al PIN** ni
+  cuenta para el bloqueo (`routing._NO_ANSWER`, `kind="pin_unreachable"`).
+
+El fichero del taskId (`taskid_file`) no se lee: un taskId copiado ahí se saltaría la
+comprobación del PIN.
+
+**Una conversación con la nube a la vez.** Cada `/auth/login` de una cuenta deja sin valor el
+userToken del anterior; si la sonda y una orden se cruzan, a una le responden `A00000`. Por eso
+`coordinator._one_conversation` serializa la sonda, las consultas y las órdenes de una entrada
+(un `RLock`), y `_send_command` reintenta `A00000` una vez antes de pedir reautenticar. Deducido
+por EVbro de la coincidencia de tiempos, sin documentación de la nube. La app oficial abierta a
+la vez hace lo mismo desde fuera y eso no se puede evitar.
+
+**El `clientId` MQTT es el de la cuenta**, `app_<canal>_<tuserid>`, el mismo en EVbro. Dos
+clientes con la misma cuenta se echan mutuamente. Con 3 sesiones de menos de 20 s en 5 min la
+integración deja de conectarse y abre un aviso (`mqtt_conflict`); recargar lo vuelve a intentar.
+
+**Lo que el coche no tiene lo dice la nube** (`core/permissions.py`). Se lee
+`queryVehicleAuthority` (BFF, no despierta el coche) al arrancar y cada 24 h, se guarda en la
+entrada y solo se recarga si cambia qué entidades sobran; las que sobran se borran del registro
+(`entity.remove_unsupported_entities`). Falla ABIERTO, al revés que la app: un
+permiso que no viene cuenta como concedido, porque ocultar un mando que funciona por una
+suposición sería peor que dejar que la nube diga `A00084`.
+
+**Parabrisas térmico ≠ desempañado.** `frontWindshieldHeat` (orden `frontWindshieldControl`) es
+la resistencia del cristal; `fWinHeatingState` es el desempañado CON AIRE (`frontDefrosting` de
+`airControl`). El purificador (`airPurControlType`) también es un campo de `airControl`: esas
+órdenes encienden el clima y llevan la temperatura fijada en el coche, porque otra cambiaría la
+del clima.
+
+**La toma rápida también es «cable conectado».** En un cargador rápido el coche deja
+`chargeGunState=0` y marca solo `fastChargingGunStatus=1` (`helpers.cable_connected`).
+
+**Estado de validación de las órdenes del traspaso** (según EVbro; no cambiarlo sin probarlo):
+
+| Orden | Estado |
+|---|---|
+| purificador, desempañado con aire, ventilar techo | Cuerpos de la app oficial, firma verificada; **nunca enviadas** |
+| calefacción rápida | Probada en un S900; el cuerpo **recortado** por permisos no se ha enviado a ningún coche |
+| salida programada | Confirmada por tres coches; que la batería se caliente, **sin comprobar** |
+| login con 5xx/429, orden sin `code`, red en `checkPassword` | Los fallos que corrigen **no se han podido provocar** contra la nube real |
 
 **Los snapshots fijan el registro de entidades.** `tests/snapshots/*.ambr` contiene `entity_id`,
 `unique_id`, device class y unidades. Cambiar un `unique_id` deja huérfanas las entidades del
@@ -331,11 +400,38 @@ usuario y le borra el historial, así que un snapshot que se mueve suele ser una
 Regenerar con `--snapshot-update` es válido cuando el cambio es intencionado, pero revisa el
 diff antes.
 
+## Pendiente y conocimiento sin código
+
+Del traspaso de EVbro (12-2026), útil si se amplía la integración:
+
+- **Qué significa cada `reason` del coche** en una confirmación `110x`: el diccionario está en
+  `GET {BFF}/tsp/dictConfig/c/allErrorCodes` (142 códigos del coche, en el idioma de
+  `Accept-Language`). Los vistos en coches reales: **95** (el coche está encendido), con mucho el
+  más frecuente; 11 (no está cerrado), 31, 2, 5, 6, 12. El coche confirma el ~78 % de las órdenes
+  aceptadas (mediana 3,6 s) y **no contesta nunca en el ~19 %**. `telemetry.command_outcome` da
+  el resultado como dato.
+- **Centro de mensajes de la nube** (`message-center/v1/message/inbox/inboxs/C/pagingToC`): ahí
+  quedan escritos la alarma antirrobo, la carga programada, la batería de 12 V baja y la detección
+  de seres vivos. Candidato a un `event` o sensor. **Siempre con `isSetRead: false`** (si no, los
+  marca leídos también en la app oficial) y **sin registrar sus datos personales** (`mobile`,
+  `receiverName`, VIN medio tapado).
+- **Enviar un destino al coche** (`sendToCar`): la nube lo acepta y en la pantalla del coche no
+  aparece nada. No implementar todavía.
+- **Carga**: con la toma rápida CCS2 conectada el coche no admite la carga programada (confirmado
+  en un coche, 12-2026). La integración no lo impide: la orden se envía igual. Reanudar una carga pausada con el cable puesto no funcionó dos veces en
+  un S900; un S700 paró sola a las 00:00 UTC una carga programada que cruzaba la medianoche UTC.
+- **Temperaturas de relleno**: −40 (y 87 dentro del coche) son «sin dato»; ya se filtran en los
+  neumáticos.
+- `Accept-Language` sale del idioma de Home Assistant (`vehicle/config.accept_language`: «es» →
+  «es-ES»), como hace la app con el del móvil. Hasta el 12-2026 iba fijo en `it-IT` (y `es-ES` en
+  el login). Solo cambia el idioma de los textos de la nube (mensajes de error, SMS); ningún
+  código los compara. Qué idiomas admite la nube no se ha comprobado.
+
 ## Trabajar aquí
 
 ```bash
 cd my_develops/ebroAuto_homeAssistant
-.venv-test/bin/pytest tests/ -n 4          # 675 tests, 274 snapshots
+.venv-test/bin/pytest tests/ -n 4          # 925 tests, 290 snapshots
 .venv-test/bin/ruff check custom_components tests
 ```
 

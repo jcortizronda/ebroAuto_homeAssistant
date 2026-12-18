@@ -27,12 +27,40 @@ COMMANDS = [
     ("clima_off", {"endpoint": "airControl",
                    "body": {"airControlType": "0", "airType": "1", "temperature": "21.0", "times": "15"},
                    "name": "Clima apagado", "icon": "mdi:air-conditioner", "group": "Climatización"}),
+    # Purificador de aire y desempañado del parabrisas son CAMPOS de la orden del clima, no
+    # órdenes propias (capturado de la app oficial el 2026-11-21, S900; el coche confirmó cada
+    # una). Purificador: `airPurControlType` 1/0, devuelto como `airPurification`. Desempañado
+    # (aire contra el cristal): `frontDefrosting` 1/0, devuelto como `fWinHeatingState`. Las
+    # cuatro ENCIENDEN el clima; las OFF mantienen `airControlType` "1", así que solo se para el
+    # purificador o el desempañado y el clima sigue encendido. La app manda la temperatura que
+    # tiene fijada el coche (si se manda otra, cambia la del clima): la pasa la entidad vía
+    # `params`. No enviadas todavía ni desde EVbro ni desde aquí (la firma coincide con la app).
+    ("purificador_on",  {"endpoint": "airControl",
+                   "body": {"airControlType": "1", "airPurControlType": "1", "airType": "1",
+                            "temperature": "21.0", "times": "15"},
+                   "name": "Purificador de aire", "icon": "mdi:air-purifier", "group": "Climatización"}),
+    ("purificador_off", {"endpoint": "airControl",
+                   "body": {"airControlType": "1", "airPurControlType": "0", "airType": "1",
+                            "temperature": "21.0", "times": "15"},
+                   "name": "Purificador de aire OFF", "icon": "mdi:air-purifier", "group": "Climatización"}),
+    ("desempanar_on",  {"endpoint": "airControl",
+                   "body": {"airControlType": "1", "airType": "1", "frontDefrosting": "1",
+                            "temperature": "21.0", "times": "15"},
+                   "name": "Desempañar parabrisas", "icon": "mdi:car-defrost-front", "group": "Climatización"}),
+    ("desempanar_off", {"endpoint": "airControl",
+                   "body": {"airControlType": "1", "airType": "1", "frontDefrosting": "0",
+                            "temperature": "21.0", "times": "15"},
+                   "name": "Desempañar parabrisas OFF", "icon": "mdi:car-defrost-front", "group": "Climatización"}),
+    # Parabrisas TÉRMICO (la resistencia del cristal; «luneta térmica delantera» en la app
+    # oficial), devuelto como `frontWindshieldHeat`. Hasta el 2026-11-21 se llamaba aquí
+    # «Desempañar parabrisas», que es otra orden: el desempañado CON AIRE (`frontDefrosting` de
+    # airControl, devuelto como `fWinHeatingState`).
     ("defrost_parabrisas", {"endpoint": "frontWindshieldControl",
                    "body": {"frontWindshieldHeat": "1", "times": "15"},
-                   "name": "Desempañar parabrisas", "icon": "mdi:car-defrost-front", "group": "Climatización"}),
+                   "name": "Parabrisas térmico", "icon": "mdi:car-defrost-front", "group": "Climatización"}),
     ("defrost_parabrisas_off", {"endpoint": "frontWindshieldControl",
                    "body": {"frontWindshieldHeat": "0"},
-                   "name": "Desempañar parabrisas OFF", "icon": "mdi:car-defrost-front", "group": "Climatización"}),
+                   "name": "Parabrisas térmico OFF", "icon": "mdi:car-defrost-front", "group": "Climatización"}),
     ("defrost_luneta", {"endpoint": "backDefrostingControl",
                    "body": {"backDefrosting": "1", "times": "15"},
                    "name": "Desempañar luneta", "icon": "mdi:car-defrost-rear", "group": "Climatización"}),
@@ -97,10 +125,26 @@ COMMANDS = [
                    "body": {"brSeatAiry": "0"},
                    "name": "Asiento tras. der. ventilado OFF", "icon": "mdi:car-seat-cooler", "group": "Climatización"}),
 
-    # NB: los macros clima "todo" (coolingControl/heatingControl: "Enfriar todo"/"Calentar todo")
-    # se ELIMINARON — este coche los rechaza con A00084 «comando no permitido» (permiso denegado,
-    # verificado en vivo 2026-07-31). La climatización normal (airControl, entidad climate) SÍ va, y
-    # cada asiento/desempañador/volante tiene su propio interruptor.
+    # Calefacción rápida («Calefacción rápida» en la app oficial): UNA orden que enciende el clima
+    # a 30 °C, los cuatro asientos a nivel 3, el volante y el parabrisas térmico durante 15
+    # minutos; la OFF lo apaga todo, clima incluido. Cuerpos 1:1 de la app oficial (2026-11-21,
+    # S900: aceptada y vista en el coche; el dueño de EVbro la probó el 02-12-2026). Se había
+    # QUITADO el 2026-07-31 porque el coche contestaba A00084: el cuerpo de entonces no era este.
+    # Un S700 PHEV rechaza el cuerpo completo (A00084): la app lo monta POR COCHE quitando lo que
+    # el coche no tiene según sus permisos, que es lo que hace `permissions.prune_for_permissions`.
+    # NB: aquí la duración se llama `duration`; en airControl, `times`.
+    ("calefaccion_rapida", {"endpoint": "heatingControl",
+                   "body": {"airControlType": "1", "airType": "1", "temperature": "30", "duration": "15",
+                            "mSeatHeating": "3", "pSeatHeating": "3", "blSeatHeating": "3", "brSeatHeating": "3",
+                            "steerWheelHeatSwitch": "1", "frontWindshieldHeat": "1"},
+                   "name": "Calefacción rápida", "icon": "mdi:fire", "group": "Climatización"}),
+    ("calefaccion_rapida_off", {"endpoint": "heatingControl",
+                   "body": {"airControlType": "0", "airType": "1", "temperature": "30", "duration": "15",
+                            "mSeatHeating": "0", "pSeatHeating": "0", "blSeatHeating": "0", "brSeatHeating": "0",
+                            "steerWheelHeatSwitch": "0", "frontWindshieldHeat": "0"},
+                   "name": "Calefacción rápida OFF", "icon": "mdi:fire", "group": "Climatización"}),
+    # El enfriamiento rápido (coolingControl, «Enfriar todo») sigue fuera: el coche contestó
+    # A00084 el 2026-07-31 y su cuerpo no se ha capturado de la app oficial.
 
     # — Porte / chiusure —
     ("desbloquear",   {"endpoint": "lockControl", "body": {"lockType": "1"},
@@ -123,6 +167,10 @@ COMMANDS = [
                    "name": "Abrir techo", "icon": "mdi:car-select", "group": "Ventanillas y techo"}),
     ("techo_cerrar", {"endpoint": "skylightControl", "body": {"controlType": "0", "skylightType": "1"},
                    "name": "Cerrar techo", "icon": "mdi:car-select", "group": "Ventanillas y techo"}),
+    # controlType "2" = inclinar («Ventilar» en la app oficial, 2026-11-21): el coche informa
+    # entonces `sunroofState` 2 (0 cerrado, 3 abierto). ABRE el coche, como `techo_abrir`.
+    ("techo_ventilar", {"endpoint": "skylightControl", "body": {"controlType": "2", "skylightType": "1"},
+                   "name": "Ventilar techo", "icon": "mdi:weather-windy", "group": "Ventanillas y techo"}),
 
     # — Carga EV —
     # Carga INMEDIATA inicio/parada (endpoint chargeStartStopControl, bean CVChargeStartStopBean
@@ -145,6 +193,23 @@ COMMANDS = [
                        {"cycleData": [1, 2, 3, 4, 5, 6, 7], "startTime": 480,
                         "switchStatus": 0, "timeConsuming": 360}]},
                    "name": "Carga programada OFF", "icon": "mdi:calendar-remove", "group": "Carga"}),
+
+    # — Salida programada — («Reserva tu viaje» en la app oficial; endpoint appointmentTravel,
+    # capturado el 2026-11-21). Texto de la app: «El aislamiento de la batería comienza 1 hora y
+    # 30 minutos antes de su salida». Cuerpo con un ARRAY anidado como la carga programada (firma
+    # verificada en 2/2 envelopes reales): `mainSwitcher` = interruptor general; una entrada por
+    # salida con `switcher`, `travelTime` en MINUTOS del día EN UTC y `travelWeekday` [1..7]. Se
+    # lee con travelQuery (`appointmentTravelSetVOS`, donde los días se llaman `travelDate`). El
+    # plan lo pasa la entidad vía `params`. Enviada desde EVbro y confirmada por tres coches
+    # (22-11 a 09-12-2026); que la batería llegue a calentarse sigue sin comprobarse.
+    ("salida_prog_on", {"endpoint": "appointmentTravel",
+                   "body": {"mainSwitcher": 1, "appointmentTravelAOS": [
+                       {"switcher": 1, "travelTime": 420, "travelWeekday": [1, 2, 3, 4, 5, 6, 7]}]},
+                   "name": "Salida programada ON", "icon": "mdi:calendar-clock", "group": "Salida programada"}),
+    ("salida_prog_off", {"endpoint": "appointmentTravel",
+                   "body": {"mainSwitcher": 0, "appointmentTravelAOS": [
+                       {"switcher": 0, "travelTime": 420, "travelWeekday": [1, 2, 3, 4, 5, 6, 7]}]},
+                   "name": "Salida programada OFF", "icon": "mdi:calendar-remove", "group": "Salida programada"}),
 
     # — Otros —
     ("encontrar_coche_luces", {"endpoint": "findCar", "body": {},

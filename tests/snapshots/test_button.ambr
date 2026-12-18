@@ -152,6 +152,108 @@
     'state': 'unknown',
   })
 # ---
+# name: test_entities[button.ebro_0001_calefaccion_rapida-entry]
+  EntityRegistryEntrySnapshot({
+    'aliases': list([
+      None,
+    ]),
+    'area_id': None,
+    'capabilities': None,
+    'config_entry_id': <ANY>,
+    'config_subentry_id': <ANY>,
+    'device_class': None,
+    'device_id': <ANY>,
+    'disabled_by': None,
+    'domain': 'button',
+    'entity_category': None,
+    'entity_id': 'button.ebro_0001_calefaccion_rapida',
+    'has_entity_name': True,
+    'hidden_by': None,
+    'icon': None,
+    'id': <ANY>,
+    'labels': set({
+    }),
+    'name': None,
+    'object_id_base': None,
+    'options': dict({
+    }),
+    'original_device_class': None,
+    'original_icon': 'mdi:fire',
+    'original_name': 'Calefacción rápida',
+    'platform': 'ebro',
+    'previous_unique_id': None,
+    'suggested_object_id': 'ebro_0001_calefaccion_rapida',
+    'supported_features': 0,
+    'translation_key': 'calefaccion_rapida',
+    'unique_id': 'LSJA0000000000001_cmd_calefaccion_rapida',
+    'unit_of_measurement': None,
+  })
+# ---
+# name: test_entities[button.ebro_0001_calefaccion_rapida-state]
+  StateSnapshot({
+    'attributes': ReadOnlyDict({
+      <EntityStateAttribute.FRIENDLY_NAME: 'friendly_name'>: 'Ebro S900 Calefacción rápida',
+      <EntityStateAttribute.ICON: 'icon'>: 'mdi:fire',
+    }),
+    'context': <ANY>,
+    'entity_id': 'button.ebro_0001_calefaccion_rapida',
+    'last_changed': <ANY>,
+    'last_reported': <ANY>,
+    'last_updated': <ANY>,
+    'state': 'unknown',
+  })
+# ---
+# name: test_entities[button.ebro_0001_calefaccion_rapida_off-entry]
+  EntityRegistryEntrySnapshot({
+    'aliases': list([
+      None,
+    ]),
+    'area_id': None,
+    'capabilities': None,
+    'config_entry_id': <ANY>,
+    'config_subentry_id': <ANY>,
+    'device_class': None,
+    'device_id': <ANY>,
+    'disabled_by': None,
+    'domain': 'button',
+    'entity_category': None,
+    'entity_id': 'button.ebro_0001_calefaccion_rapida_off',
+    'has_entity_name': True,
+    'hidden_by': None,
+    'icon': None,
+    'id': <ANY>,
+    'labels': set({
+    }),
+    'name': None,
+    'object_id_base': None,
+    'options': dict({
+    }),
+    'original_device_class': None,
+    'original_icon': 'mdi:fire',
+    'original_name': 'Calefacción rápida OFF',
+    'platform': 'ebro',
+    'previous_unique_id': None,
+    'suggested_object_id': 'ebro_0001_calefaccion_rapida_off',
+    'supported_features': 0,
+    'translation_key': 'calefaccion_rapida_off',
+    'unique_id': 'LSJA0000000000001_cmd_calefaccion_rapida_off',
+    'unit_of_measurement': None,
+  })
+# ---
+# name: test_entities[button.ebro_0001_calefaccion_rapida_off-state]
+  StateSnapshot({
+    'attributes': ReadOnlyDict({
+      <EntityStateAttribute.FRIENDLY_NAME: 'friendly_name'>: 'Ebro S900 Calefacción rápida OFF',
+      <EntityStateAttribute.ICON: 'icon'>: 'mdi:fire',
+    }),
+    'context': <ANY>,
+    'entity_id': 'button.ebro_0001_calefaccion_rapida_off',
+    'last_changed': <ANY>,
+    'last_reported': <ANY>,
+    'last_updated': <ANY>,
+    'state': 'unknown',
+  })
+# ---
 # name: test_entities[button.ebro_0001_despertar_coche-entry]
   EntityRegistryEntrySnapshot({
     'aliases': list([
@@ -350,6 +452,57 @@
     }),
     'context': <ANY>,
     'entity_id': 'button.ebro_0001_parar_carga',
+    'last_changed': <ANY>,
+    'last_reported': <ANY>,
+    'last_updated': <ANY>,
+    'state': 'unknown',
+  })
+# ---
+# name: test_entities[button.ebro_0001_techo_ventilar-entry]
+  EntityRegistryEntrySnapshot({
+    'aliases': list([
+      None,
+    ]),
+    'area_id': None,
+    'capabilities': None,
+    'config_entry_id': <ANY>,
+    'config_subentry_id': <ANY>,
+    'device_class': None,
+    'device_id': <ANY>,
+    'disabled_by': None,
+    'domain': 'button',
+    'entity_category': None,
+    'entity_id': 'button.ebro_0001_techo_ventilar',
+    'has_entity_name': True,
+    'hidden_by': None,
+    'icon': None,
+    'id': <ANY>,
+    'labels': set({
+    }),
+    'name': None,
+    'object_id_base': None,
+    'options': dict({
+    }),
+    'original_device_class': None,
+    'original_icon': 'mdi:weather-windy',
+    'original_name': 'Ventilar techo',
+    'platform': 'ebro',
+    'previous_unique_id': None,
+    'suggested_object_id': 'ebro_0001_techo_ventilar',
+    'supported_features': 0,
+    'translation_key': 'techo_ventilar',
+    'unique_id': 'LSJA0000000000001_cmd_techo_ventilar',
+    'unit_of_measurement': None,
+  })
+# ---
+# name: test_entities[button.ebro_0001_techo_ventilar-state]
+  StateSnapshot({
+    'attributes': ReadOnlyDict({
+      <EntityStateAttribute.FRIENDLY_NAME: 'friendly_name'>: 'Ebro S900 Ventilar techo',
+      <EntityStateAttribute.ICON: 'icon'>: 'mdi:weather-windy',
+    }),
+    'context': <ANY>,
+    'entity_id': 'button.ebro_0001_techo_ventilar',
     'last_changed': <ANY>,
     'last_reported': <ANY>,
     'last_updated': <ANY>,

@@ -91,6 +91,9 @@ async def async_setup_entry(hass: HomeAssistant, entry: EbroConfigEntry) -> bool
         # llamábamos. Solo con el monitor de diagnóstico encendido.
         hass.async_create_background_task(
             coordinator.async_probe_authority(), "ebro_authority")
+        # Qué deja la nube hacer con este coche (calefacción rápida recortada, mandos que no
+        # tiene). Una llamada al BFF, sin despertar el coche: al arrancar y una vez al día.
+        coordinator.async_start_permissions_refresh()
     except Exception:
         await hass.async_add_executor_job(coordinator.async_stop)
         raise

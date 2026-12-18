@@ -1,4 +1,4 @@
-"""Tests de la plataforma `switch` (15 entidades).
+"""Tests de la plataforma `switch` (18 entidades).
 
 Es la plataforma más rica: cinco clases distintas con semánticas muy diferentes — unas mandan
 comandos al coche, otras solo escriben un atributo local del coordinator.
@@ -68,7 +68,7 @@ async def test_numero_de_entidades(
     entidades = er.async_entries_for_config_entry(
         entity_registry, mock_config_entry.entry_id
     )
-    assert len(entidades) == 15
+    assert len(entidades) == 18
 
 
 # ───────────────────────── confort ─────────────────────────
@@ -406,3 +406,114 @@ async def test_apagar_el_sondeo_apaga_el_limite_de_carga(hass: HomeAssistant) ->
 
     assert coordinator.charge_limit_enabled is False
     assert hass.states.get(LIMITE).state == STATE_OFF
+
+
+# ───────────────────────── purificador, desempañado y salida programada ─────────────────────────
+
+PURIFICADOR = "switch.ebro_0001_purificador_de_aire"
+DESEMPANAR = "switch.ebro_0001_desempanar_parabrisas"
+SALIDA = "switch.ebro_0001_salida_programada"
+
+
+@pytest.mark.parametrize(
+    ("entidad", "servicio", "comando"),
+    [
+        (PURIFICADOR, SERVICE_TURN_ON, "purificador_on"),
+        (PURIFICADOR, SERVICE_TURN_OFF, "purificador_off"),
+        (DESEMPANAR, SERVICE_TURN_ON, "desempanar_on"),
+        (DESEMPANAR, SERVICE_TURN_OFF, "desempanar_off"),
+    ],
+)
+@pytest.mark.usefixtures("init_integration")
+async def test_las_ordenes_del_clima_mandan_la_temperatura_del_coche(
+    hass: HomeAssistant, entidad: str, servicio: str, comando: str
+) -> None:
+    """Purificador y desempañado van dentro de airControl: otra temperatura cambiaría la del
+    clima, así que se manda la que tiene fijada el coche (en grados enteros)."""
+    coordinator = _coordinator(hass)
+    coordinator.data["realtime"]["frontSetTempLeft"] = "23.5"
+
+    with patch.object(
+        coordinator, "async_send_command", AsyncMock(return_value="ok")
+    ) as send:
+        await hass.services.async_call(
+            SWITCH_DOMAIN, servicio, {ATTR_ENTITY_ID: entidad}, blocking=True
+        )
+
+    send.assert_awaited_once_with(comando, {"temperature": "23.0", "times": "15"})
+
+
+@pytest.mark.usefixtures("init_integration")
+async def test_sin_temperatura_del_coche_se_usa_la_del_clima_por_defecto(hass: HomeAssistant) -> None:
+    coordinator = _coordinator(hass)
+    coordinator.data["realtime"].pop("frontSetTempLeft", None)
+    coordinator.state.seed(fields={})
+
+    assert coordinator.air_command_params()["temperature"] == "21.0"
+
+
+def _salida_en_el_coche(dias: list[int]) -> dict:
+    return {"mainSwitcher": 0, "appointmentTravelSetVOS": [
+        {"switcher": 0, "travelTime": 340, "travelDate": dias}]}
+
+
+@pytest.mark.parametrize(("servicio", "activa"), [(SERVICE_TURN_ON, True), (SERVICE_TURN_OFF, False)])
+@pytest.mark.parametrize(
+    ("leido", "conocidos", "enviados"),
+    [
+        pytest.param(_salida_en_el_coche([1, 2, 3, 4, 5]), (6, 7), (1, 2, 3, 4, 5), id="recien_leidos"),
+        pytest.param(None, (6, 7), (6, 7), id="lectura_fallida"),
+        pytest.param(_salida_en_el_coche([]), (), (1, 2, 3, 4, 5, 6, 7), id="sin_dias"),
+    ],
+)
+@pytest.mark.usefixtures("init_integration")
+async def test_la_salida_programada_respeta_los_dias_del_coche(
+    hass: HomeAssistant, servicio: str, activa: bool, leido: dict | None,
+    conocidos: tuple[int, ...], enviados: tuple[int, ...],
+) -> None:
+    """La hora es la elegida en HA, no la que se lee del coche al ir a mandar la orden."""
+    from custom_components.ebro.vehicle.departure import DepartureSchedule, build_departure
+
+    coordinator = _coordinator(hass)
+    coordinator._apply_update({"departure_schedule": DepartureSchedule(
+        enabled=False, start_minutes=400, days=conocidos)})
+    coordinator.preferences.departure_minutes = 7 * 60 + 30
+
+    with patch.object(
+        coordinator, "_query_departure_schedule", return_value=leido
+    ), patch.object(
+        coordinator, "async_send_command", AsyncMock(return_value="ok")
+    ) as send:
+        await hass.services.async_call(
+            SWITCH_DOMAIN, servicio, {ATTR_ENTITY_ID: SALIDA}, blocking=True
+        )
+
+    send.assert_awaited_once_with(
+        "salida_prog_on" if activa else "salida_prog_off",
+        build_departure(7 * 60 + 30, activa, enviados),
+    )
+    assert hass.states.get(SALIDA).state == (STATE_ON if activa else STATE_OFF)
+
+
+@pytest.mark.usefixtures("init_integration")
+async def test_la_salida_programada_lee_lo_que_tiene_el_coche(hass: HomeAssistant) -> None:
+    from custom_components.ebro.vehicle.departure import DepartureSchedule
+
+    coordinator = _coordinator(hass)
+    coordinator._apply_update(
+        {"departure_schedule": DepartureSchedule(enabled=True, start_minutes=480)}
+    )
+    await hass.async_block_till_done()
+
+    assert hass.states.get(SALIDA).state == STATE_ON
+
+
+@pytest.mark.parametrize(
+    "mock_config_entry_data", [{"denied_permissions": [208, 2046]}], indirect=True
+)
+@pytest.mark.usefixtures("init_integration")
+async def test_no_se_crean_las_funciones_que_la_nube_niega(hass: HomeAssistant) -> None:
+    """208 = volante calefactado, 2046 = purificador: la nube SABE que este coche no los tiene."""
+    assert hass.states.get(VOLANTE) is None
+    assert hass.states.get(PURIFICADOR) is None
+    assert hass.states.get(DESEMPANAR) is not None

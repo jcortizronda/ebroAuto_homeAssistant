@@ -41,10 +41,10 @@ async def test_entities(
 
 
 @pytest.mark.usefixtures("init_integration")
-async def test_solo_quedan_tres_botones_de_comando(
+async def test_solo_quedan_seis_botones_de_comando(
     entity_registry: er.EntityRegistry, mock_config_entry: MockConfigEntry
 ) -> None:
-    """Del catálogo de 41 comandos, 38 los reclama un lock/switch/cover/climate.
+    """Del catálogo de 50 comandos, 44 los reclama un lock/switch/cover/climate.
 
     Las dos tablas (`COMMANDS` y `COMMANDS_AS_RICH_ENTITY`) se mantienen alineadas a mano:
     sacar una clave de la segunda sin darse cuenta haría reaparecer un botón suelto que
@@ -54,7 +54,10 @@ async def test_solo_quedan_tres_botones_de_comando(
 
     sueltos = [k for k, _ in catalog.COMMANDS if k not in COMMANDS_AS_RICH_ENTITY]
     assert sueltos == [
+        "calefaccion_rapida",
+        "calefaccion_rapida_off",
         "ventilar_ventanillas",
+        "techo_ventilar",
         "encontrar_coche_luces",
         "localizar_coche_gps",
     ]

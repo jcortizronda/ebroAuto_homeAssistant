@@ -15,6 +15,7 @@ import pytest
 from custom_components.ebro.const import MAX_STATUS_LEN
 from custom_components.ebro.vehicle.telemetry import (
     CMD_CONFIRM_META,
+    command_outcome,
     content_fingerprint,
     format_command_result,
     geo_only,
@@ -190,3 +191,19 @@ def test_unknown_fields_nunca_registra_una_coordenada() -> None:
 
     assert unknown_fields(posicion) == []
     assert unknown_fields(telemetria_con_geo) == []
+
+
+@pytest.mark.parametrize(
+    ("data", "esperado"),
+    [
+        ({"reason": ["door open"], "result": "1"}, "failed"),
+        ({"result": "5"}, "running"),
+        ({"result": "1"}, "applied"),
+        ({"result": "2"}, "applied"),
+        ({"result": "9"}, "unknown"),
+        ({}, "unknown"),
+    ],
+)
+def test_command_outcome_es_la_misma_lectura_como_dato(data: dict, esperado: str) -> None:
+    """Quien decide algo con la confirmación lo decide con esto, no buscando un emoji."""
+    assert command_outcome(data) == esperado

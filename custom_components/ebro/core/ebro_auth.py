@@ -45,7 +45,10 @@ from .context import (  # noqa: E402 — tras las constantes de app, a propósit
 
 SIGN_NONCE   = "chery_legend_h5"                       # nonce de headerSignature (VERIFICADO)
 SIGN_SECRET  = "5c7af05e6fbf562842ef483ee96e06a0"     # Ebro prod: SHA256(secret+nonce+url+ts) VERIFICADO
-SIGN_SECRET_TEST = "eQ9fQ9zM9yI7bZ1uY9wR2dQ1pJ6xU0zT"
+# La otra rama de `headerSignature` de la app de Ebro (entornos de prueba). NADA firma con él.
+# Hasta el 12-2026 tenía aquí el secreto de pruebas de la app de Omoda/Jaecoo; este es el de Ebro
+# (el mismo que usa EVbro).
+SIGN_SECRET_TEST = "mY3wD9fC7qG2hD9fR1pX4pG0sJ5aE4kU"
 SM4_KEY      = b"mHU80av2zFtf4OY6"                     # SM4.createHexKey -> hex de esta
 
 # ── SM4 (ECB) — implementación pura ──────────────────────────────────────────
@@ -121,28 +124,64 @@ def sign_post(url_path: str, ts_ms: int | None = None, secret: str=SIGN_SECRET, 
     sig = hashlib.sha256(f"{secret}{nonce}{url_path}{ts}".encode()).hexdigest()
     return sig, ts
 
+def _dart_str(value) -> str:
+    """`toString()` de un valor JSON en Dart (lo que la app une dentro de la firma)."""
+    if value is None:
+        return "null"
+    if isinstance(value, bool):
+        return "true" if value else "false"
+    return str(value)
+
+
+def sign_values(url_path: str, values: dict, ts_ms: int | None = None, secret: str=SIGN_SECRET,
+                nonce: str=SIGN_NONCE) -> tuple[str, int, str]:
+    """La firma de `EncryptUtils.headerSignature` CON valores (leída de la app el 24-11-2026).
+
+    Cuando la app manda parámetros (todo lo que no es un POST), la firma es
+    `SHA-256 hex(secret + nonce + url + timestamp + "[" + valores separados por "," + "]")`, en
+    el orden del mapa, y la cabecera `keys` lleva los nombres separados por ",". Devuelve
+    (firma, timestamp, keys). Sin valores es la firma de un POST y `keys` va vacía."""
+    sig, ts = sign_post(url_path, ts_ms, secret, nonce)
+    if not values:
+        return sig, ts, ""
+    base = f"{secret}{nonce}{url_path}{ts}[{','.join(_dart_str(v) for v in values.values())}]"
+    return hashlib.sha256(base.encode()).hexdigest(), ts, ",".join(values)
+
+
 DEPT_ID = "34"   # CountryArea.value() = prefijo de país (España=34, Italia=39, Francia=33...). VERIFICADO: 34.
 
-def headers_post(url_path: str, secret: str=SIGN_SECRET, nonce: str=SIGN_NONCE,
-                 dept_id: str=DEPT_ID, extra=None, ctx=None):
+def headers_post(url_path: str, secret: str | None = None, nonce: str | None = None,
+                 dept_id: str | None = None, extra=None, ctx=None, values: dict | None = None):
     """Headers firmados para una POST. `ctx` (CoreCtx) proporciona los parámetros de región.
 
     Sin contexto se recurre a los valores por defecto del módulo — solo sirve al diagnóstico
     por línea de comandos. Home Assistant pasa siempre el contexto del vehículo, así dos
-    entradas con regiones distintas no se pisan entre sí."""
+    entradas con regiones distintas no se pisan entre sí.
+
+    `values` = el mapa que la app firma en un GET o un PUT (ver `sign_values`); entonces va
+    también la cabecera `keys`.
+
+    `secret`, `nonce` y `dept_id`: el argumento, si no el del contexto (la marca), si no la
+    constante del módulo (Ebro)."""
     channel_id = ctx.channel_id if ctx is not None else CHANNEL_ID
     country_id = ctx.country_id if ctx is not None else COUNTRY_ID
     tenant = ctx.tenant_code if ctx is not None else TENANT_CODE
-    sig, ts = sign_post(url_path, secret=secret, nonce=nonce)
+    # la nube escribe sus mensajes y sus SMS en este idioma
+    language = getattr(ctx, "accept_language", None) or "it-IT"
+    secret = secret or getattr(ctx, "bff_sign_secret", "") or SIGN_SECRET
+    nonce = nonce or getattr(ctx, "bff_sign_nonce", "") or SIGN_NONCE
+    dept_id = dept_id or getattr(ctx, "dept_id", "") or DEPT_ID
+    version = getattr(ctx, "app_version", "") or APP_VERSION
+    sig, ts, keys = sign_values(url_path, values or {}, secret=secret, nonce=nonce)
     # Conjunto de headers COMPLETO como la app (http_config.dart headersJson + headerSignature).
     # Content-Type/Authorization son override del extraHeaderParams del builder del token.
     h = {
         "Accept": "application/json, text/plain, */*",
         "Content-Type": "application/x-www-form-urlencoded",
-        "Accept-Language": "it-IT",
+        "Accept-Language": language,
         "Accept-Encoding": "gzip, deflate",
         "agent": "android",
-        "version": APP_VERSION,
+        "version": version,
         "Authorization": APP_BASIC,
         "DEPT-ID": dept_id,
         "TENANT-ID": tenant,
@@ -151,12 +190,14 @@ def headers_post(url_path: str, secret: str=SIGN_SECRET, nonce: str=SIGN_NONCE,
         # variantes en minúscula que enviábamos antes (inocuas, algunas rutas las leen)
         "tenantCode": tenant, "tenantID": tenant,
         "channelId": channel_id, "countryId": country_id,
-        "appversion": APP_VERSION,
+        "appversion": version,
         "User-Agent": "okhttp/4.9.0",
         # firma
         "nonce": nonce, "timestamp": str(ts), "url": url_path,
         "signature": sig,
     }
+    if keys:
+        h["keys"] = keys
     if extra:
         h.update(extra)
     return h

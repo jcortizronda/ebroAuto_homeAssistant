@@ -2,13 +2,16 @@
 
 **🌍 Idioma:** [English](README.md) · **Español**
 
-[![HACS Custom][hacsbadge]][hacs]
+[![HACS Default][hacsbadge]][hacs]
 [![GitHub release][releasebadge]][releases]
 [![Validate][validatebadge]][validate]
 [![License: MIT][licensebadge]](LICENSE)
 [![GitHub stars][starsbadge]][stars]
 
 Controla y consulta tu coche **Ebro** desde Home Assistant, sin depender de la app oficial.
+
+También admite, **de forma experimental**, las cuentas de **Omoda / Jaecoo** y **Chery** (Tiggo) en
+Europa: usan la misma nube que Ebro con otras constantes. Ver [Otras marcas](#otras-marcas-experimental).
 
 > ⚠️ **Proyecto no oficial.** Uso estrictamente personal, sobre tu propio vehículo y tu propia
 > cuenta. No está afiliado ni respaldado por Ebro, Chery ni Home Assistant.
@@ -30,9 +33,14 @@ temperatura de los cuatro neumáticos, estado y tiempo de carga, ubicación en e
 puertas, ventanillas, maletero, capó, techo y cierre centralizado.
 
 **Controlar** (necesita el PIN del vehículo): abrir y cerrar el coche, climatización con temperatura
-ajustable, asientos y volante calefactables, desempañadores, maletero, ventanillas, techo, alarma,
-carga programada con límite de batería, **parar una carga en curso**, localizar el coche por GPS
-y hacerlo sonar y parpadear.
+ajustable, asientos y volante calefactables, parabrisas térmico, desempañado del parabrisas con aire,
+luneta, purificador de aire, **calefacción rápida**, maletero, ventanillas, techo (abrir, cerrar y
+ventilar), alarma, carga programada con límite de batería, **parar una carga en curso**, **salida
+programada** (prepara la batería para la hora a la que sales), localizar el coche por GPS y hacerlo
+sonar y parpadear.
+
+Si la nube dice que tu coche **no tiene** alguna de estas funciones (por ejemplo, un S700 sin volante
+calefactado), la integración no crea su control. Ver [Funciones que tu coche no tiene](#funciones-que-tu-coche-no-tiene).
 
 ---
 
@@ -41,9 +49,12 @@ y hacerlo sonar y parpadear.
 [![Abre tu instancia de Home Assistant y este repositorio en HACS.][hacsrepobadge]][hacsrepo]
 
 ### Opción A — HACS (recomendada)
-1. En Home Assistant: **HACS → Integraciones → menú (⋮) → Repositorios personalizados**.
-2. Añade la URL de este repositorio con la categoría **Integración**.
-3. Busca **Ebro Auto**, instálala y **reinicia** Home Assistant.
+
+Ebro Auto está en el catálogo de HACS, así que no hace falta añadir ningún repositorio personalizado:
+
+1. En Home Assistant, abre **HACS** (se llama **Marketplace** desde Home Assistant 2026.11).
+2. Busca **Ebro Auto** y descárgala.
+3. **Reinicia** Home Assistant.
 
 ### Opción B — Manual
 1. Copia la carpeta `custom_components/ebro/` dentro de `config/custom_components/`.
@@ -59,7 +70,9 @@ Tras instalar y reiniciar: **Ajustes → Dispositivos y servicios → Añadir in
 
 ### Paso 1 — tu cuenta
 
-- **Teléfono** de tu cuenta Ebro, con el prefijo del país.
+- **Marca**: Ebro por defecto. Omoda / Jaecoo y Chery son experimentales.
+- **Teléfono** de tu cuenta Ebro, con el prefijo del país. Con Omoda / Jaecoo y Chery puedes poner
+  también el **correo** de la cuenta.
 - **Contraseña** de la cuenta.
 - **PIN** de comandos remotos: el mismo que te pide la app para abrir o cerrar el coche.
 
@@ -68,9 +81,9 @@ Tras instalar y reiniciar: **Ajustes → Dispositivos y servicios → Añadir in
 > solos. Tiene solución —ver [Cuentas secundarias](#cuentas-secundarias)— y la integración te
 > avisa sola si detecta que es tu caso.
 
-Hay además un desplegable **«Avanzado»** con los servidores y el canal de Ebro. Viene relleno con
-los valores correctos para Europa: no lo toques salvo que uses otra región o te lo pidan para
-diagnosticar algo.
+Hay además un desplegable **«Avanzado»** con los servidores y el canal. Viene relleno con los
+valores de Ebro para Europa; si eliges otra marca se usan los suyos. No lo toques salvo que te lo
+pidan para diagnosticar algo.
 
 El VIN y el resto de datos se detectan solos al iniciar sesión. Home Assistant guarda la sesión y la
 renueva por su cuenta: no tendrás que volver a escribir la contraseña salvo que caduque.
@@ -187,6 +200,24 @@ interruptor «Carga programada») para mandárselas al coche.
 El sensor **«Carga programada en el coche»** enseña lo que hay puesto en el vehículo, incluso si lo
 cambiaste desde la app oficial: la hora, si está activada y qué días se aplica.
 
+Con la **toma de carga rápida** (CCS2) conectada, «Cable de carga conectado» también se enciende: en
+un cargador rápido el coche solo marca esa toma. La carga programada no funciona con la toma rápida
+conectada: el coche no la aplica, aunque la integración te deja ponerla.
+
+## Salida programada
+
+El interruptor **«Salida programada»** y la hora **«Hora de salida»** son la función «Reserva tu
+viaje» de la app oficial: el coche prepara la batería para esa hora (la app dice que empieza 1 h 30
+min antes). Respeta los días que ya tuviera el coche (todos, si no tenía
+ninguno); para cambiarlos, usa la app oficial. Como con la carga, la hora la pones en tu hora local y
+el interruptor muestra lo que tiene el coche, aunque lo cambies desde la app oficial.
+
+Que la batería llegue a calentarse de verdad no está comprobado; lo que sí se ha visto es que el
+coche acepta y guarda la programación.
+
+> Igual que la carga programada, el coche guarda la hora en UTC: tras el **cambio de hora** una
+> salida a las 08:00 pasa a ser a las 09:00 hasta que la vuelvas a aplicar.
+
 ## Programar la carga desde una automatización
 
 Las entidades de hora y duración **guardan una preferencia**: no mandan nada al coche hasta que
@@ -256,6 +287,57 @@ solo pregunta mientras está abierta en pantalla, y Home Assistant lo haría a t
 
 **Con la cuenta del titular** no hace falta nada de esto: los avisos llegan solos.
 
+### Una cuenta, un cliente
+
+La nube de Chery solo deja que **un** cliente escuche los avisos del coche de cada cuenta. Si usas la
+misma cuenta a la vez en otro sitio (otro Home Assistant, EVbro, un script), se echan el uno al otro
+cada pocos segundos. La integración lo detecta, **deja de escuchar** para no machacar el servidor y te
+avisa en **Ajustes → Reparaciones**. Las consultas y los mandos siguen funcionando; cuando apagues el
+otro cliente, recarga la integración.
+
+---
+
+## Funciones que tu coche no tiene
+
+No todos los coches tienen lo mismo: un S700 no tiene volante calefactado ni asientos traseros
+calefactables, por ejemplo. La nube de Ebro dice qué permite **tu** coche, y la integración lo lee al
+arrancar y una vez al día (sin despertar el coche):
+
+- los controles de lo que el coche **no** tiene no se crean, y los que se crearan antes de saberlo se
+  borran;
+- la **calefacción rápida** se manda solo con las partes que tu coche tiene, como hace la app oficial.
+
+Si la nube no contesta, no se oculta nada.
+
+## Otras marcas (experimental)
+
+Omoda / Jaecoo y Chery (Tiggo) en Europa usan el **mismo software de nube** que Ebro: el mismo inicio
+de sesión, el mismo PIN, los mismos mandos y el mismo canal del coche. Cambian los servidores y unas
+constantes, que la integración ya trae. Elige la marca en el primer paso del alta.
+
+**Ojo: no se han probado desde esta integración.** Lo que se sabe:
+
+- **Chery**: un Tiggo 7 PHEV funciona en otro proyecto con estas mismas constantes (lecturas, PIN y
+  carga programada); el resto de mandos, sin comprobar. Al dar de alta la cuenta, la integración le
+  pregunta a la nube de Chery el canal y el país de tu cuenta, como hace la app.
+- **Omoda / Jaecoo**: nada probado contra un coche ni contra su nube.
+
+Si lo pruebas, cuéntalo en una *issue*: con lo que funcione y lo que no, se podrá quitar el
+«experimental».
+
+---
+
+## Si vienes de una versión anterior
+
+- **«Desempañado del parabrisas» ahora se llama «Parabrisas térmico»**: es lo que hace (la resistencia
+  del cristal). Conserva su identificador, así que tus automatizaciones siguen funcionando.
+- El desempañado **con aire** es un interruptor nuevo, **«Desempañar parabrisas»**, y el purificador
+  ahora es un interruptor, **«Purificador de aire»**. Sustituyen a los sensores «Calefacción del
+  parabrisas» y «Purificación de aire», que quedan sin uso: puedes borrarlos desde la página de la
+  entidad.
+- El purificador y el desempañado **encienden la climatización** (son parte de ella en el coche), con
+  la temperatura que tenga puesta el coche; al apagarlos, la climatización sigue encendida.
+
 ---
 
 ## Tarjeta para el panel (recomendada)
@@ -292,7 +374,9 @@ Si esta integración te resulta útil, puedes apoyar su desarrollo:
 ## Agradecimientos
 
 Basada en el excelente trabajo de
-**[omoda9-ha](https://github.com/Caslinovich/omoda9-ha)**, adaptado a la marca **Ebro**.
+**[omoda9-ha](https://github.com/Caslinovich/omoda9-ha)**, adaptado a la marca **Ebro**. Los
+servidores, el certificado del canal y parte de las constantes de Omoda / Jaecoo y Chery vienen de
+omoda9-ha y de **chery-ha-integration** (Przemko92), las dos con licencia MIT.
 
 ## Licencia
 
@@ -300,7 +384,7 @@ MIT — ver [LICENSE](LICENSE).
 
 <!-- Badges -->
 [hacs]: https://github.com/hacs/default
-[hacsbadge]: https://img.shields.io/badge/HACS-Custom-41BDF5.svg
+[hacsbadge]: https://img.shields.io/badge/HACS-Default-41BDF5.svg
 [releases]: https://github.com/jcortizronda/ebroAuto_homeAssistant/releases
 [releasebadge]: https://img.shields.io/github/v/release/jcortizronda/ebroAuto_homeAssistant
 [validate]: https://github.com/jcortizronda/ebroAuto_homeAssistant/actions/workflows/validate.yml

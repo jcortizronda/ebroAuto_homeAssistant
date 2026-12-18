@@ -52,11 +52,24 @@ DATA_VEHICLE_FLAGS = "vehicle_flags"
 #: Resultado: se ampliaba lo que se recogía, el usuario actualizaba, y seguía viendo los datos
 #: viejos — tres veces seguidas, con una ida y vuelta de depuración cada una.
 DATA_VEHICLE_PROBE_VERSION = "vehicle_probe_version"
+#: Ids de permiso que la nube DENIEGA a esta cuenta sobre este coche (`queryVehicleAuthority`,
+#: ver `core/permissions.py`), ordenados. Ausente = desconocido: no se oculta nada.
+DATA_DENIED_PERMISSIONS = "denied_permissions"
+#: Cada cuánto se relee esa lista. Es una llamada al BFF: no despierta el coche.
+PERMISSIONS_REFRESH_S = 24 * 3600
 VEHICLE_PROBE_VERSION = 2
 # valor por defecto cuando el modelo aún no se conoce
 DEFAULT_VEHICLE_NAME = "Ebro Auto"
-# Marca del vehículo: constante, esta integración es solo para Ebro.
+# Fabricante del dispositivo cuando la nube no dice el modelo.
 VEHICLE_BRAND = "Ebro"
+
+# ─────────────────────── Marca · de qué nube es la cuenta ───────────────────────
+# Ebro, Omoda/Jaecoo y Chery (Tiggo) en Europa usan el mismo software de nube de Chery
+# International con constantes distintas (core/brands.py). Ausente = Ebro (las entradas
+# anteriores a las marcas). Solo Ebro está probada desde esta integración.
+CONF_BRAND = "brand"
+#: el país de la cuenta (`countryId`): para Chery lo da la nube (`defaultEnv`) en el alta
+CONF_COUNTRY_ID = "country_id"
 
 
 # ─────────────────────── Región · a qué servidores se habla ───────────────────────
@@ -67,6 +80,8 @@ CONF_CAR_MQTT_HOST = "car_mqtt_host"
 CONF_CAR_MQTT_PORT = "car_mqtt_port"
 CONF_CHANNEL_ID = "channel_id"
 
+#: valores POR DEFECTO de región, los de Ebro. Otra marca los sustituye por los suyos
+#: (`vehicle.config.apply_brand_defaults`).
 DEFAULTS = {
     # BFF (login/auth/vmc) = legend.ebroauto.com; telemetría/control = tspconsole (VERIFICADO).
     CONF_BFF: "https://legend.ebroauto.com/api",
@@ -106,6 +121,21 @@ SERVICE_TYPE_POSITION = "1301"    # reporte de posición GPS → device_tracker
 MQTT_KEEPALIVE_S = 60
 MQTT_RECONNECT_MIN_S = 1
 MQTT_RECONNECT_MAX_S = 120
+# Choque de clientId: el broker echa al cliente anterior cuando entra otro con el mismo id
+# (`app_<canal>_<tuserid>`, el mismo en EVbro, en esta integración y en otra instancia de HA con
+# la misma cuenta). Si se ven MQTT_CONFLICT_SESSIONS sesiones de menos de MQTT_CONFLICT_SHORT_S
+# dentro de MQTT_CONFLICT_WINDOW_S, la integración deja de conectarse en vez de entrar en una
+# guerra de reconexiones con el broker de Chery (misma regla que EVbro).
+MQTT_CONFLICT_SESSIONS = 3
+MQTT_CONFLICT_SHORT_S = 20
+MQTT_CONFLICT_WINDOW_S = 300
+# Reintentos de una orden (se hacen en el executor, ya con la cola tomada). A00082 = el coche
+# atiende una orden cada vez: se espera y se reenvía (eran 12 de 23 órdenes fallidas de una
+# semana en EVbro). A00000 justo tras otra conversación de la misma cuenta suele ser la sesión
+# pisada por ese otro login, no una sesión muerta: se reintenta una vez antes de reautenticar.
+COMMAND_BUSY_RETRIES = 2
+COMMAND_BUSY_WAIT_S = 6
+COMMAND_SESSION_RETRIES = 1
 
 # Cuánto tiempo sin recibir nada se sigue considerando al coche «despierto».
 DEFAULT_AWAKE_WINDOW = 300
@@ -161,6 +191,7 @@ DEFAULT_CLIMA_DURATION_MIN = 15
 # minutos de duración). Los usan la entidad `time` que los deja fijar y el coordinator, que
 # necesita un valor válido incluso antes de que esa entidad se haya añadido.
 DEFAULT_CHARGE_START_MIN = 8 * 60      # 08:00
+DEFAULT_DEPARTURE_MIN = 8 * 60          # 08:00, hora de la salida programada
 DEFAULT_CHARGE_DURATION_MIN = 6 * 60   # 6 h
 
 # El coche exige una duración MÍNIMA de 1 h en el plan de carga (una menor da code 89).
@@ -217,6 +248,8 @@ HV_WAIT_ATTEMPTS = 6
 FIELDS_AS_RICH_ENTITY = {
     "doorLock", "frontHVACState", "trunkDoor", "sunroofState",
     "frontWindshieldHeat", "rWinHeatingState", "steerWheelHeating",
+    # purificador y desempañado con aire: interruptores (switch._AIR)
+    "airPurification", "fWinHeatingState",
     "dSeatHeatingState", "dSeatVentilateState",
     # asiento del pasajero
     "pSeatHeatingState", "pSeatVentilateState",
@@ -233,6 +266,10 @@ COMMANDS_AS_RICH_ENTITY = {
     "clima_on", "clima_off",
     # carga EV: interruptores dedicados (switch.py) → sin botones sueltos.
     "carga_iniciar", "carga_detener", "carga_prog_on", "carga_prog_off",
+    # salida programada: interruptor + hora (switch.EbroDepartureSwitch, time.py)
+    "salida_prog_on", "salida_prog_off",
+    # purificador y desempañado con aire: interruptores (switch._AIR)
+    "purificador_on", "purificador_off", "desempanar_on", "desempanar_off",
     # NB: los macros clima "todo" (clima_enfriar_*/clima_calentar_*) se eliminaron: A00084 en este coche.
     # alarma antirrobo: interruptor dedicado (EbroTheftAlarmSwitch) → sin botones on/off separados.
     "alarma_on", "alarma_off",

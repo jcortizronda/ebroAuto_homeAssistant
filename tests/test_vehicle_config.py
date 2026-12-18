@@ -22,7 +22,12 @@ from custom_components.ebro.const import (
     DEFAULTS,
 )
 from custom_components.ebro.core import tsp_sign
-from custom_components.ebro.vehicle.config import CORE_DIR, VehicleConfig, build_ctx
+from custom_components.ebro.vehicle.config import (
+    CORE_DIR,
+    VehicleConfig,
+    accept_language,
+    build_ctx,
+)
 
 from .const import ENTRY_DATA, TEST_VIN
 
@@ -117,3 +122,75 @@ def test_mint_taskid_se_lee_del_entorno_una_sola_vez(monkeypatch, valor, esperad
     entry = MockConfigEntry(domain="ebro", data={CONF_VIN: "V", CONF_TUSERID: "1"})
 
     assert VehicleConfig.from_entry(entry).mint_taskid is esperado
+
+
+# ───────────────────────── marcas (traspaso de EVbro, E7) ─────────────────────────
+
+
+def test_una_entrada_sin_marca_da_el_contexto_de_siempre() -> None:
+    """Las entradas anteriores a las marcas no guardan ninguna: son de Ebro, sin un solo campo
+    de marca en el contexto (los valores por defecto de core/ son los de Ebro)."""
+    ctx = build_ctx(VehicleConfig.from_entry(MockConfigEntry(domain="ebro", data=ENTRY_DATA)),
+                    token_path="/t")
+    assert (ctx.brand, ctx.tsp_app_id, ctx.bff_sign_secret, ctx.dept_id) == ("ebro", "", "", "")
+    assert ctx.sign_key == tsp_sign.HALF
+
+
+def test_una_entrada_omoda_lleva_las_constantes_de_su_marca() -> None:
+    from custom_components.ebro.core import brands
+    from custom_components.ebro.vehicle.config import apply_brand_defaults
+
+    # sin los hosts de prueba de ENTRY_DATA: unos hosts propios se respetan (ver el test de abajo)
+    sin_hosts = {k: v for k, v in ENTRY_DATA.items()
+                 if k not in ("bff", "tsp_host", "car_mqtt_host", "car_mqtt_port", "channel_id")}
+    datos = apply_brand_defaults({**sin_hosts, "brand": "omoda_jaecoo", "area_code": "31"})
+    ctx = build_ctx(VehicleConfig.from_entry(MockConfigEntry(domain="ebro", data=datos)),
+                    token_path="/t")
+    marca = brands.OMODA_JAECOO
+    assert (ctx.bff, ctx.tsp_host, ctx.channel_id, ctx.tenant_code) == (
+        marca.bff_host, marca.tsp_host, "1", "300006")
+    assert (ctx.sign_key, ctx.tsp_app_id, ctx.bff_sign_secret) == (
+        marca.tsp_sign_half, "eu-1", marca.bff_sign_secret)
+    assert ctx.dept_id == "31"           # la marca no tiene uno: el prefijo de la cuenta
+    assert datos["car_mqtt_host"] == marca.mqtt_host
+
+
+def test_un_servidor_cambiado_a_mano_se_respeta_con_otra_marca() -> None:
+    from custom_components.ebro.vehicle.config import apply_brand_defaults
+
+    datos = apply_brand_defaults({"brand": "omoda_jaecoo", "bff": "https://otro.example/api",
+                                  "channel_id": "4"})
+    assert datos["bff"] == "https://otro.example/api" and datos["channel_id"] == "1"
+
+
+def test_con_chery_el_canal_lo_pone_la_nube() -> None:
+    from custom_components.ebro.vehicle.config import apply_brand_defaults
+
+    datos = apply_brand_defaults({"brand": "chery", "channel_id": "4"})
+    assert "channel_id" not in datos
+    ctx = build_ctx(VehicleConfig.from_flow_data({**datos, "channel_id": "5", "country_id": "7"}),
+                    token_path="/t")
+    assert (ctx.channel_id, ctx.country_id, ctx.brand) == ("5", "7", "chery")
+
+
+@pytest.mark.parametrize(
+    ("language", "expected"),
+    [
+        pytest.param("es", "es-ES", id="solo_idioma"),
+        pytest.param("en", "en-GB", id="ingles_britanico"),
+        pytest.param("ca", "ca-ES", id="region_de_la_tabla"),
+        pytest.param("pt-BR", "pt-BR", id="con_region"),
+        pytest.param("en-gb", "en-GB", id="region_en_minusculas"),
+        pytest.param("zh-Hans", "zh-CN", id="escritura"),
+        pytest.param(None, "it-IT", id="sin_idioma"),
+    ],
+)
+def test_accept_language_sale_del_idioma_de_ha(language: str | None, expected: str) -> None:
+    assert accept_language(language) == expected
+
+
+def test_el_contexto_lleva_el_idioma_de_ha() -> None:
+    config = VehicleConfig.from_entry(MockConfigEntry(domain="ebro", data=ENTRY_DATA))
+    assert build_ctx(config, token_path="/t", language="es").accept_language == "es-ES"
+    # sin idioma, el de siempre: los goldens se calculan así
+    assert build_ctx(config, token_path="/t").accept_language == "it-IT"

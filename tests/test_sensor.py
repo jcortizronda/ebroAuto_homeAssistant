@@ -168,6 +168,20 @@ async def test_marcadores_invalidos_dejan_el_sensor_en_desconocido(
 
 
 @pytest.mark.usefixtures("init_integration")
+async def test_las_temperaturas_de_relleno_no_son_medidas(hass: HomeAssistant) -> None:
+    """Un neumático que el coche no ha podido medir llega a −40 °C (extremo del sensor), no
+    vacío. Visto en EVbro en coches reales."""
+    coordinator = get_coordinator(hass)
+    coordinator._apply_update(
+        {"realtime": {**coordinator.data["realtime"], "lFrontTyreTemp": "-40", "rFrontTyreTemp": "87"}}
+    )
+    await hass.async_block_till_done()
+
+    assert hass.states.get("sensor.ebro_0001_temperatura_neumatico_del_izquierdo").state == "unknown"
+    assert hass.states.get("sensor.ebro_0001_temperatura_neumatico_del_derecho").state == "unknown"
+
+
+@pytest.mark.usefixtures("init_integration")
 async def test_bateria_a_cero_es_marcador_no_carga_real(hass: HomeAssistant) -> None:
     """`dumpEnergy = 0` es «alta tensión apagada», no un 0 % real: la app oficial hace lo
     mismo y conserva el último SOC conocido."""

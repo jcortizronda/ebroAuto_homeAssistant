@@ -14,8 +14,13 @@ from homeassistant.data_entry_flow import FlowResultType
 from homeassistant.helpers import issue_registry as ir
 import pytest
 from pytest_homeassistant_custom_component.common import MockConfigEntry
+import requests
 
-from custom_components.ebro.config_flow import SECTION_ADVANCED
+from custom_components.ebro.config_flow import (
+    SECTION_ADVANCED,
+    CannotConnect,
+    _password_login,
+)
 from custom_components.ebro.const import (
     CONF_AREA_CODE,
     CONF_PASSWORD,
@@ -27,6 +32,7 @@ from custom_components.ebro.const import (
     CONF_VIN,
     DOMAIN,
 )
+from custom_components.ebro.core import ebro_login
 
 from .const import ENTRY_DATA, ENTRY_OPTIONS, TEST_PHONE, TEST_PIN, TEST_TUSERID, TEST_VIN
 
@@ -145,6 +151,7 @@ async def test_alta_con_varios_vehiculos(
     ("failed", "error"),
     [
         ("login", "login_failed"),
+        ("unavailable", "cannot_connect"),
         ("discover", "no_vehicle"),
     ],
 )
@@ -158,6 +165,9 @@ async def test_errores_y_recuperacion(
     """
     if failed == "login":
         mock_flow_backend["login"].return_value = (False, "credenciales incorrectas")
+    elif failed == "unavailable":
+        # una pasarela caída no es una contraseña rechazada
+        mock_flow_backend["login"].side_effect = CannotConnect("HTTP 502: <html>Bad Gateway</html>")
     else:
         mock_flow_backend["discover"].return_value = (False, "", [], "cuenta sin coches")
 
@@ -174,6 +184,7 @@ async def test_errores_y_recuperacion(
     mock_flow_backend["cleanup"].assert_called()
 
     # recuperación
+    mock_flow_backend["login"].side_effect = None
     mock_flow_backend["login"].return_value = (True, "ok")
     mock_flow_backend["discover"].return_value = (True, TEST_TUSERID, [TEST_VIN], "ok")
 
@@ -414,3 +425,116 @@ async def test_el_override_del_nombre_llega_al_dispositivo(hass: HomeAssistant) 
     await hass.async_block_till_done()
 
     assert entry.runtime_data.vehicle_name == "Mi coche"
+
+
+async def test_reauth_sin_respuesta_del_servidor_es_cannot_connect(
+    hass: HomeAssistant, mock_core, mock_flow_backend
+) -> None:
+    entry = MockConfigEntry(
+        domain=DOMAIN, data=ENTRY_DATA, options=ENTRY_OPTIONS, unique_id=TEST_VIN
+    )
+    entry.add_to_hass(hass)
+    mock_flow_backend["login"].side_effect = CannotConnect("HTTP 503: ")
+
+    result = await entry.start_reauth_flow(hass)
+    result = await hass.config_entries.flow.async_configure(
+        result["flow_id"], user_input={CONF_PASSWORD: "x"}
+    )
+
+    assert result["type"] is FlowResultType.FORM
+    assert result["errors"] == {"base": "cannot_connect"}
+
+
+@pytest.mark.parametrize(
+    "error",
+    [ebro_login.LoginUnavailable("HTTP 502: <html>"), requests.ConnectionError("sin red")],
+)
+def test_password_login_convierte_la_falta_de_respuesta_en_cannot_connect(
+    hass: HomeAssistant, error: Exception
+) -> None:
+    with (
+        patch.object(ebro_login, "password_login", side_effect=error),
+        pytest.raises(CannotConnect),
+    ):
+        _password_login(hass, {"phone": "600000000", "password": "x"})
+
+
+# ───────────────────────── marcas (traspaso de EVbro, E7) ─────────────────────────
+
+
+async def test_una_cuenta_omoda_entra_con_su_nube(hass: HomeAssistant, mock_flow_backend) -> None:
+    from custom_components.ebro.core import brands
+
+    result = await hass.config_entries.flow.async_init(
+        DOMAIN, context={"source": SOURCE_USER},
+        data={**USER_INPUT, "brand": "omoda_jaecoo", CONF_PHONE: "a@b.nl"},
+    )
+    assert result["step_id"] == "poll"
+    datos = mock_flow_backend["login"].call_args[0][1]
+    assert datos["brand"] == "omoda_jaecoo" and datos["bff"] == brands.OMODA_JAECOO.bff_host
+
+    result = await hass.config_entries.flow.async_configure(result["flow_id"], user_input=POLL_INPUT)
+    assert result["type"] is FlowResultType.CREATE_ENTRY
+    assert result["title"] == f"Omoda / Jaecoo ({TEST_VIN})"
+
+
+async def test_una_cuenta_chery_pide_antes_su_canal_a_la_nube(
+    hass: HomeAssistant, mock_flow_backend
+) -> None:
+    with patch(
+        "custom_components.ebro.core.default_env.fetch",
+        return_value={"channel_id": "5", "country_id": "7", "tsp_env": "0"},
+    ) as fetch:
+        result = await hass.config_entries.flow.async_init(
+            DOMAIN, context={"source": SOURCE_USER}, data={**USER_INPUT, "brand": "chery"})
+        result = await hass.config_entries.flow.async_configure(
+            result["flow_id"], user_input=POLL_INPUT)
+
+    fetch.assert_called_once()
+    assert result["type"] is FlowResultType.CREATE_ENTRY
+    assert (result["data"]["channel_id"], result["data"]["country_id"]) == ("5", "7")
+
+
+@pytest.mark.parametrize(
+    ("respuesta", "error"),
+    [({"channel_id": "5", "country_id": "7", "tsp_env": "1"}, "brand_env"), (None, "cannot_connect")],
+)
+async def test_si_la_nube_de_chery_no_da_un_canal_usable_no_se_entra(
+    hass: HomeAssistant, mock_flow_backend, respuesta, error
+) -> None:
+    from custom_components.ebro.core import default_env
+
+    efecto = {"return_value": respuesta} if respuesta else {
+        "side_effect": default_env.DefaultEnvError("sin canal")}
+    with patch("custom_components.ebro.core.default_env.fetch", **efecto):
+        result = await hass.config_entries.flow.async_init(
+            DOMAIN, context={"source": SOURCE_USER}, data={**USER_INPUT, "brand": "chery"})
+
+    assert result["errors"] == {"base": error}
+    mock_flow_backend["login"].assert_not_called()
+
+
+@pytest.mark.parametrize(
+    ("marca", "identificador", "llamada"),
+    [
+        ("ebro", "+34 600 000 000", "password_login"),
+        ("omoda_jaecoo", "a@b.nl", "form_password_login"),
+        ("chery", "600000000", "form_password_login"),
+    ],
+)
+def test_cada_marca_entra_con_su_login(hass: HomeAssistant, marca, identificador, llamada) -> None:
+    with (
+        patch.object(ebro_login, "password_login", return_value=(False, "no")) as query,
+        patch.object(ebro_login, "form_password_login", return_value=(False, "no")) as body,
+    ):
+        _password_login(hass, {"brand": marca, "phone": identificador, "password": "x",
+                               "area_code": "34"})
+    usado = query if llamada == "password_login" else body
+    otro = body if usado is query else query
+    usado.assert_called_once()
+    otro.assert_not_called()
+    if llamada == "password_login":
+        assert usado.call_args[0][0] == "34600000000"   # sin «+» ni espacios
+    else:
+        tipo = "email" if "@" in identificador else "phone"
+        assert usado.call_args[1]["login_type"] == tipo

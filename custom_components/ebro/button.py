@@ -4,13 +4,17 @@ from __future__ import annotations
 import functools
 from typing import ClassVar
 
-from homeassistant.components.button import ENTITY_ID_FORMAT, ButtonEntity
+from homeassistant.components.button import (
+    DOMAIN as BUTTON_DOMAIN,
+    ENTITY_ID_FORMAT,
+    ButtonEntity,
+)
 from homeassistant.core import HomeAssistant
 from homeassistant.exceptions import HomeAssistantError
 from homeassistant.helpers.entity_platform import AddEntitiesCallback
 
 from .const import COMMANDS_AS_RICH_ENTITY, DOMAIN
-from .entity import EbroEntity
+from .entity import EbroEntity, remove_unsupported_entities
 from .models import EbroConfigEntry
 
 
@@ -20,10 +24,14 @@ async def async_setup_entry(
     coord = entry.runtime_data
     from .core import catalog
 
+    remove_unsupported_entities(
+        hass, coord, BUTTON_DOMAIN,
+        [f"cmd_{key}" for key, _spec in catalog.COMMANDS if coord.unsupported(key)])
     ents: list[ButtonEntity] = []
     for key, spec in catalog.COMMANDS:
-        # los comandos que ahora tienen un lock/switch/cover dedicado NO se vuelven botones
-        if key in COMMANDS_AS_RICH_ENTITY:
+        # los comandos que ahora tienen un lock/switch/cover dedicado NO se vuelven botones, y
+        # tampoco los que la nube SABE que este coche no tiene (core/permissions.py)
+        if key in COMMANDS_AS_RICH_ENTITY or coord.unsupported(key):
             continue
         ents.append(EbroCommandButton(coord, key, spec))
     ents.append(EbroActionButton(coord, "Ebro Despertar coche", "wake", coord.async_wake))

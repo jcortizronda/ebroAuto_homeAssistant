@@ -28,10 +28,17 @@ class CommandError(Exception):
       - "config" = rechazo NO imputable al PIN ni a la sesión (permisos del vehículo, petición
                    malformada, generación de taskId desactivada): ningún remedio automático,
                    solo aviso. No abre el Repair del PIN y no cuenta para el anti-bloqueo.
-      - None     = otro rechazo del coche (ocupado, no permitido, en reposo): solo aviso."""
+      - None     = otro rechazo del coche (ocupado, no permitido, en reposo): solo aviso.
 
-    def __init__(self, message: str, code: str | None = None, reason: str | None = None) -> None:
+    `kind` dice QUÉ falló cuando no hay un código de la nube que lo diga, como valor estable que
+    el anfitrión traduce a su propio texto (el mensaje es para el registro): network,
+    unconfirmed, session, disabled, pin_missing, pin_rejected, pin_locked, pin_wrong, not_pin,
+    no_answer, pin_unreachable, pin_unverifiable. Añadido con el traspaso de EVbro (27-11-2026)."""
+
+    def __init__(self, message: str, code: str | None = None, reason: str | None = None,
+                 kind: str | None = None) -> None:
         super().__init__(message)
         self.code = code
         self.reason = reason
+        self.kind = kind
         self.retryable = code in RETRYABLE_CODES
