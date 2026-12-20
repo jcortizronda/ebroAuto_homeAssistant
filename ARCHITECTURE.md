@@ -148,7 +148,7 @@ nube SIN `code` (una pasarela caída, un cuerpo que no es JSON) no se da por bue
 | `pin_lockout.py` | Anti-bloqueo del PIN. Solo se entra por `attempt()`. |
 | `permissions.py` | `queryVehicleAuthority` como ids denegados; qué órdenes no tiene el coche y el cuerpo recortado. De EVbro. |
 | `brands.py`, `default_env.py` | Constantes de cada marca; canal y país de una cuenta Chery o Lepas. De EVbro. |
-| `ebro_account.py`, `ebro_reset.py` | Cambiar contraseña, PIN y apodo; restablecer por SMS; mandar un destino al coche. De EVbro; la integración solo usa lo del destino. El restablecimiento «v3» de las otras marcas (captcha de Alibaba, necesita un navegador) solo está en EVbro. |
+| `ebro_account.py`, `ebro_reset.py` | Cambiar contraseña, PIN y apodo; restablecer por SMS; mandar un destino al coche. De EVbro; la integración solo usa lo del destino. También está el restablecimiento «v3» de las otras marcas, pero la integración no lo ofrece: su captcha de Alibaba necesita un navegador. |
 | `messages.py` | El buzón de mensajes del coche en la nube y los tres avisos que se reconocen por su texto. |
 | `routing.py` | Tabla de códigos del backend → éxito, remedio, bloqueo, reintento. |
 | `errors.py`, `codes.py` | El error de comando; los códigos como frases legibles. |
@@ -433,7 +433,7 @@ Del traspaso de EVbro (12-2026), útil si se amplía la integración:
 
 ```bash
 cd my_develops/ebroAuto_homeAssistant
-.venv-test/bin/pytest tests/ -n 4          # 961 tests, 292 snapshots
+.venv-test/bin/pytest tests/ -n 4          # 963 tests, 292 snapshots
 .venv-test/bin/ruff check custom_components tests
 ```
 

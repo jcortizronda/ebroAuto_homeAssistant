@@ -131,11 +131,10 @@ def set_car_nickname(ctx, vin: str, nickname: str, default_flag) -> dict:
     return bff_request(ctx, "PUT", OWNER_AUTH_PATH, headers=_bearer_headers(ctx, OWNER_AUTH_PATH, values), body=values)
 
 
-# — Sending a place to the car (`sendToCar`) —
-# The app's «send to car» of its map. The cloud takes it (`code == "0"`, no `data`) and the car shows it among its messages, but
-# not at once: on 20-12-2026 the two test places sent on 15-12 were found there. [DUDA] how long it takes and on what it depends
-# (turning the car on?), and whether the message can start the navigation. Seen only with an S900 PHEV. It needs no PIN and does
-# not wake the car: it is a call to the cloud, and the car sends no confirmation.
+# ───────────────────────── A destination sent to the car ─────────────────────────
+# Read from the official app 1.0.11 (`RusApiService::sendToCarProvider`; unreachable in Ebro's own app). Sent from EVbro by hand on
+# 15-12-2026 to an S900 PHEV (`code 0`, nothing on the screen that day); on 20-12-2026 the owner found the two destinations in the
+# car's messages: they arrive, later. How long they take is not known.
 SEND_TO_CAR_PATH = "/tsp/v1/app/map/sendToCar"
 DESTINATION_NAME_MAX = 60            # EVbro's own limits: the app's are not known
 DESTINATION_ADDRESS_MAX = 200

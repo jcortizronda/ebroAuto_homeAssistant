@@ -14,9 +14,19 @@ The rest NOT yet tried against the real cloud.
 3. PIN: `tsp/v1/app/cpm/smsCheck` with the code, then `tsp/v1/app/cpm/retrievePassword` with the new PIN (no taskId).
    Password: `marketing/v1/user/user/passwd` with everything in the query string, signed with `areaCode` and `mobile`.
 
-Omoda/Jaecoo, Chery and Lepas (`Brand.reset_flow == "v3"`, read in the Chery app 1.1.0 on 18-12-2026, never tried) ask for the
-SMS at `marketing/v3/…` with the same form and signature, and their password module is another one. Their captcha is Alibaba
-Cloud's and needs a browser, so this integration does not offer their reset; EVbro's `core/` has the rest of that flow.
+The other brands of the platform (Omoda/Jaecoo, Chery, Lepas: `Brand.reset_flow == "v3"`) do it the way their apps do (the Chery
+app 1.1.0, read on 18-12-2026; the three apps are one build). NONE of this has been tried against their clouds:
+
+1. Captcha: Alibaba Cloud's. `POST {BFF}/marketing/v3/app/code/getSceneId` (empty JSON body, marketing signature) gives `sceneId`,
+   `prefix` and `encryptedSceneId`; the user solves Alibaba's captcha in the browser with them, and Alibaba's `captchaVerifyParam`
+   is the `captchaVerification` of the next step, as it is.
+2. The code: by SMS with `marketing/v3/app/code/sendSmsCode` (the v2 form and signature), or, for an account that signs in by e-mail,
+   by e-mail with `marketing/v3/app/code/sendMailCode` (a form with `email`, `module` and `captchaVerification`, all three signed,
+   with the BFF nonce). The password's module is `APP-SMS-RESET` (Ebro's app: `APP-UPDATE-PASSWD`); the PIN's, `TSP-UPDATE-PASSWD`.
+3. PIN: `smsCheck` as above, or by e-mail `tsp/v1/app/cpm/mailCheck` (a form with `email`, sm4(code), `needDecode` "0", all
+   signed, the BFF nonce); then `retrievePassword` as above. Password: `user/user/passwd` as above, or by e-mail
+   `marketing/v1/user/emailResetPassword` (a form with `email`, sm4(code), `needDecode` 0 and the AES password, all signed with the
+   BFF nonce, url `/v1/user/emailResetPassword`).
 """
 from __future__ import annotations
 
@@ -27,7 +37,7 @@ from Crypto.Cipher import AES
 from Crypto.Util.Padding import pad
 import requests
 
-from . import brands, ebro_auth as A, wake
+from . import ebro_auth as A, wake
 from .ebro_login import aes_encrypt_password
 from .http import WRITE_TIMEOUT_S, _as_dict, bff_post
 
@@ -36,14 +46,21 @@ CAPTCHA_WIDTH = 310                     # the app draws the background 310 px wi
 CAPTCHA_Y = 5
 MARKETING_NONCE = "chery_legend_marketing"
 SMS_PATH = "marketing/v2/app/code/sendSmsCode"
-SMS_PATH_V3 = "marketing/v3/app/code/sendSmsCode"
-MODULE_PIN = "TSP-UPDATE-PASSWD"         # both flows
+MODULE_PIN = "TSP-UPDATE-PASSWD"
 MODULE_PASSWORD = "APP-UPDATE-PASSWD"
-MODULE_PASSWORD_V3 = "APP-SMS-RESET"
 SMS_CHECK_PATH = "/tsp/v1/app/cpm/smsCheck"
 RETRIEVE_PIN_PATH = "/tsp/v1/app/cpm/retrievePassword"
 RESET_PASSWORD_PATH = "/marketing/v1/user/user/passwd"
 RESET_PASSWORD_SIGNED_URL = "/v1/user/user/passwd"      # what the app signs (`FindPasswordViewModel.findPassword`)
+# The other brands' apps ("v3", see the module's docstring)
+SCENE_PATH = "marketing/v3/app/code/getSceneId"
+SMS_PATH_V3 = "marketing/v3/app/code/sendSmsCode"
+MAIL_PATH = "marketing/v3/app/code/sendMailCode"
+MODULE_PASSWORD_V3 = "APP-SMS-RESET"
+MAIL_CHECK_PATH = "tsp/v1/app/cpm/mailCheck"
+EMAIL_RESET_PASSWORD_PATH = "marketing/v1/user/emailResetPassword"
+EMAIL_RESET_PASSWORD_SIGNED_URL = "/v1/user/emailResetPassword"
+CAPTCHA_REGION = "sgp"                  # the region the apps start Alibaba's captcha with (Singapore)
 
 
 def _marketing(ctx) -> tuple[str, str]:
@@ -51,14 +68,32 @@ def _marketing(ctx) -> tuple[str, str]:
     return (getattr(ctx, "marketing_sign_secret", "") or A.SIGN_SECRET, getattr(ctx, "marketing_nonce", "") or MARKETING_NONCE)
 
 
+def _bff_signing(ctx) -> tuple[str, str]:
+    """The brand's BFF secret and nonce (the routes the apps sign with `headerSignature`'s default nonce)."""
+    return (getattr(ctx, "bff_sign_secret", "") or A.SIGN_SECRET, getattr(ctx, "bff_sign_nonce", "") or A.SIGN_NONCE)
+
+
 def is_v3(ctx) -> bool:
-    """True when the account's brand resets with the «v3» flow (Alibaba's captcha) and not with Ebro's puzzle."""
-    return brands.get(getattr(ctx, "brand", None)).reset_flow == "v3"
+    """Whether the account's brand resets the way the other brands' apps do (Alibaba's captcha, the v3 routes)."""
+    from .brands import BRANDS
+    brand = BRANDS.get(getattr(ctx, "brand", "") or "ebro")
+    return brand is not None and brand.reset_flow == "v3"
 
 
 def password_module(ctx) -> str:
-    """The SMS `module` of a password reset for the account's brand."""
     return MODULE_PASSWORD_V3 if is_v3(ctx) else MODULE_PASSWORD
+
+
+def _signed_form(ctx, path: str, signed_url: str, values: dict, extra: dict, secret: str, nonce: str) -> dict:
+    """POST a multipart form whose `values` the app signs (with `signed_url`), plus `extra` fields that are sent but not signed."""
+    sig, ts, keys = A.sign_values(signed_url, values, secret=secret, nonce=nonce)
+    headers = _bearer(ctx, "/" + path)
+    headers.pop("Content-Type", None)                    # a multipart form: `requests` writes its own
+    headers.update({"signature": sig, "nonce": nonce, "url": signed_url, "timestamp": str(ts), "keys": keys})
+    form = {**values, **extra}
+    response = requests.post(ctx.bff + "/" + path, headers=headers, files={k: (None, str(v)) for k, v in form.items()},
+                             timeout=WRITE_TIMEOUT_S)
+    return _as_dict(response)
 
 
 def _bearer(ctx, path: str, **kw) -> dict:
@@ -108,19 +143,35 @@ def captcha_check(ctx, token: str, secret_key: str, x: float) -> str | None:
 
 
 def send_sms_code(ctx, phone: str, area_code: str, module: str, verification: str) -> dict:
-    """Ask the cloud to send the code by SMS, at the route of the account's brand. Returns its JSON (`code == 0` = sent).
-    BLOCKING."""
+    """Ask the cloud to send the code by SMS (`v2` for Ebro, `v3` for the other brands; the same form). Returns its JSON
+    (`code == 0` = sent). BLOCKING."""
     path = SMS_PATH_V3 if is_v3(ctx) else SMS_PATH
-    values = {"mobile": phone, "module": module, "areaCode": area_code}
     secret, nonce = _marketing(ctx)
-    sig, ts, keys = A.sign_values(path, values, secret=secret, nonce=nonce)
-    headers = _bearer(ctx, "/" + path)
-    headers.pop("Content-Type", None)                    # a multipart form: `requests` writes its own
-    headers.update({"signature": sig, "nonce": nonce, "url": path, "timestamp": str(ts), "keys": keys})
-    form = {**values, "captchaVerification": verification}
-    response = requests.post(ctx.bff + "/" + path, headers=headers, files={k: (None, v) for k, v in form.items()},
-                             timeout=WRITE_TIMEOUT_S)
-    return _as_dict(response)
+    return _signed_form(ctx, path, path, {"mobile": phone, "module": module, "areaCode": area_code},
+                        {"captchaVerification": verification}, secret, nonce)
+
+
+def captcha_scene(ctx) -> dict:
+    """The other brands: what Alibaba's captcha starts with, {"scene_id", "prefix", "encrypted_scene_id"}, or {} if the cloud gave
+    none. BLOCKING."""
+    secret, nonce = _marketing(ctx)
+    sig, ts, _keys = A.sign_values(SCENE_PATH, {}, secret=secret, nonce=nonce)
+    headers = _bearer(ctx, "/" + SCENE_PATH)
+    headers.update({"Content-Type": "application/json; charset=UTF-8", "signature": sig, "nonce": nonce, "url": SCENE_PATH,
+                    "timestamp": str(ts)})
+    answer = bff_post(ctx, "/" + SCENE_PATH, {}, headers=headers)
+    data = answer.get("data") if isinstance(answer.get("data"), dict) else {}
+    scene = {"scene_id": str(data.get("sceneId") or ""), "prefix": str(data.get("prefix") or ""),
+             "encrypted_scene_id": str(data.get("encryptedSceneId") or "")}
+    return scene if succeeded(answer) and (scene["scene_id"] or scene["encrypted_scene_id"]) else {}
+
+
+def send_mail_code(ctx, email: str, module: str, verification: str) -> dict:
+    """The other brands, an account that signs in by e-mail: the code by e-mail. Returns the cloud's JSON (`code == 0` = sent).
+    BLOCKING."""
+    secret, nonce = _bff_signing(ctx)
+    return _signed_form(ctx, MAIL_PATH, MAIL_PATH, {"email": email, "module": module, "captchaVerification": verification}, {},
+                        secret, nonce)
 
 
 def reset_pin(ctx, tuid, phone: str, area_code: str, code: str, new_pin: str) -> tuple[dict, dict | None]:
@@ -147,6 +198,29 @@ def reset_password(ctx, phone: str, area_code: str, code: str, new_password: str
     params = {"mobile": phone, "code": A.sm4_code(code), "needDecode": 0, "password": aes_encrypt_password(new_password),
               "areaCode": area_code}
     return bff_post(ctx, RESET_PASSWORD_PATH, {}, headers=headers, params=params)
+
+
+def reset_pin_by_email(ctx, tuid, email: str, code: str, new_pin: str) -> tuple[dict, dict | None]:
+    """The other brands, an account that signs in by e-mail: check the e-mailed code (`mailCheck`) and set the new PIN. Returns
+    (mailCheck's answer, retrievePassword's answer or None when the code was refused). BLOCKING."""
+    from .taskid import encode_pin
+
+    secret, nonce = _bff_signing(ctx)
+    check = _signed_form(ctx, MAIL_CHECK_PATH, MAIL_CHECK_PATH, {"email": email, "code": A.sm4_code(code), "needDecode": "0"}, {},
+                         secret, nonce)
+    if not succeeded(check):
+        return check, None
+    body = {"tUserId": str(tuid), "channelId": ctx.channel_id, "vin": ctx.vin, "password": encode_pin(new_pin), "needDecode": 0}
+    json_headers = {"Content-Type": "application/json; charset=UTF-8"}
+    return check, bff_post(ctx, RETRIEVE_PIN_PATH, body, headers=_bearer(ctx, RETRIEVE_PIN_PATH) | json_headers)
+
+
+def reset_password_by_email(ctx, email: str, code: str, new_password: str) -> dict:
+    """The other brands, an account that signs in by e-mail: set a new password with the e-mailed code. Returns the cloud's JSON
+    (`code == 0` = changed). BLOCKING."""
+    secret, nonce = _bff_signing(ctx)
+    values = {"email": email, "code": A.sm4_code(code), "needDecode": 0, "password": aes_encrypt_password(new_password)}
+    return _signed_form(ctx, EMAIL_RESET_PASSWORD_PATH, EMAIL_RESET_PASSWORD_SIGNED_URL, values, {}, secret, nonce)
 
 
 def succeeded(answer: dict) -> bool:

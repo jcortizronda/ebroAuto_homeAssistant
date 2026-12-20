@@ -164,3 +164,33 @@ def test_enviar_un_destino_manda_el_cuerpo_de_la_app(ctx: CoreCtx) -> None:
     assert cuerpo == {"vin": ctx.vin, "tUserId": 123, "channelId": ctx.channel_id, "lat": 40.4168, "lon": -3.7038,
                       "name": "N" * 60, "address": "D" * 200}
     assert post.call_args[1]["headers"]["Authorization"] == "Bearer AT"
+
+
+def test_el_captcha_v3_arranca_con_la_escena_de_la_nube(ctx: CoreCtx) -> None:
+    ctx.brand = "lepas"
+    datos = {"sceneId": "S", "prefix": "P", "encryptedSceneId": "E"}
+    with (
+        patch.object(ebro_reset.wake, "_access_token", return_value="AT"),
+        patch.object(ebro_reset, "bff_post", return_value={"code": 0, "data": datos}) as post,
+    ):
+        escena = ebro_reset.captcha_scene(ctx)
+
+    assert escena == {"scene_id": "S", "prefix": "P", "encrypted_scene_id": "E"}
+    assert post.call_args[0][1] == "/marketing/v3/app/code/getSceneId"
+    assert post.call_args[1]["headers"]["url"] == "marketing/v3/app/code/getSceneId"
+
+
+def test_el_codigo_por_correo_firma_los_tres_campos_con_el_nonce_del_bff(ctx: CoreCtx) -> None:
+    ctx.brand = "chery"
+    ctx.bff_sign_nonce = "chery_legend_h5"
+    with (
+        patch.object(ebro_reset.wake, "_access_token", return_value="AT"),
+        patch.object(ebro_reset.requests, "post") as post,
+    ):
+        post.return_value.json.return_value = {"code": 0}
+        ebro_reset.send_mail_code(ctx, "a@b.es", ebro_reset.password_module(ctx), "prueba")
+
+    cabeceras = post.call_args[1]["headers"]
+    assert post.call_args[0][0] == ctx.bff + "/marketing/v3/app/code/sendMailCode"
+    assert (cabeceras["nonce"], cabeceras["keys"]) == ("chery_legend_h5", "email,module,captchaVerification")
+    assert post.call_args[1]["files"]["module"] == (None, "APP-SMS-RESET")
