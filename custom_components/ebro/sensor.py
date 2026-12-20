@@ -153,8 +153,10 @@ _RT_SENSORS: list[_RtSpec] = [
             icon="mdi:map-marker-distance", compute=_total_range),
     # NB: `cruiseRange` NO se expone: es `mileageSurplus` (autonomía a gasolina) en MILLAS, o sea
     # el MISMO dato que "Autonomía gasolina" en otra unidad → sensor duplicado (retirado).
+    # Un 0 no es una lectura: se vio de paso en un S700 el 07-12-2026 (EVbro), y publicado sería
+    # una caída a 0 en las estadísticas.
     _RtSpec("odometro", "Cuentakilómetros", "odometer", device_class=DIST, unit=KM, state_class=TOTAL,
-            icon="mdi:counter"),
+            icon="mdi:counter", invalid=(0.0,)),
     _RtSpec("km_hibrido", "Kilometraje híbrido", "hybridMileage", device_class=DIST, unit=KM, state_class=TOTAL,
             icon="mdi:counter", diag=True),
     # `electricRange` es un ODÓMETRO, no una autonomía: los km recorridos en modo 100 % eléctrico.

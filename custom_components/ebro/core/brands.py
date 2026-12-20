@@ -17,6 +17,8 @@ Status of each record:
     packed, from the public integrations (Przemko92's chery-ha-integration and omoda9-ha, MIT). Its channel and country are not
     in the record: like the app, EVbro asks the cloud's `defaultEnv` for them when the account is connected and keeps them with
     the account (core/default_env.py, services/cloud_brand.py). Never tried from here.
+  * `lepas`: the BFF side read in the brand's official app (`com.chery.eu.lepas` 1.0.4, static analysis of 18-12-2026, its
+    `.env.prod` in clear); the TSP and MQTT side, packed as in Chery's app, taken from Chery's record. Never tried from here.
   A value that is not known is `None`; a value that is known but doubtful carries a `[DUDA]` comment. Never fill a gap by guessing.
   `channel_id`/`country_id` = None means «each account's, from the cloud's `defaultEnv`» (`ENV_FIELDS`).
 """
@@ -84,6 +86,12 @@ class Brand:
 
     # — car control —
     pin_length: int | None                # digits of the car-control PIN
+
+    # — reset with a code (core/ebro_reset.py) —
+    # "v2": Ebro's app: the slide puzzle of the cloud, `marketing/v2/…/sendSmsCode`, by phone only. "v3": the apps of the other
+    #       brands: Alibaba Cloud's captcha (`getSceneId`), `marketing/v3/…/sendSmsCode` or `sendMailCode` (the code goes to the
+    #       account's phone or e-mail). None = EVbro cannot reset this brand's password or PIN.
+    reset_flow: str | None
 
     verified: bool = False                # True only when the whole record has been seen working against the real cloud
 
@@ -180,6 +188,7 @@ EBRO = Brand(
     login_form="query",                   # the login captured from the app on 27-07-2026 (core/ebro_login.py)
     login_types=("phone",),
     pin_length=6,                         # the app's keypad takes 6 digits, as core/ebro_account.PIN_LENGTH has always said
+    reset_flow="v2",                      # the official app 1.0.11, read on 24-11-2026; the SMS arrives (25-11-2026)
     verified=True,
 )
 
@@ -216,6 +225,7 @@ OMODA_JAECOO = Brand(
     login_form="body",                   # UserService.phonePasswordLogin / mailPasswordLogin of the app
     login_types=("phone", "email"),
     pin_length=6,                         # the app's keypad (PasswordNotifier.add) takes 6 digits
+    reset_flow="v3",                      # the same code in the three apps (Chery 1.1.0 read on 18-12-2026)
     verified=False,
 )
 
@@ -252,10 +262,45 @@ CHERY = Brand(
     login_form="body",                    # UserService.phonePasswordLogin / mailPasswordLogin, identical to Omoda/Jaecoo's
     login_types=("phone", "email"),
     pin_length=6,                         # the app's keypad (PasswordNotifier.add) takes 6 digits
+    reset_flow="v3",                      # the same code in the three apps (Chery 1.1.0 read on 18-12-2026)
     verified=False,
 )
 
-BRANDS: dict[str, Brand] = {b.key: b for b in (EBRO, OMODA_JAECOO, CHERY)}
+# Lepas (Chery group, Europe; app `com.chery.eu.lepas`). NOTHING of this record has been tried from EVbro. Sources: the brand's
+# official app 1.0.4 (static analysis of 18-12-2026), the same build of the same code as the Chery app 1.1.0 (same build number and
+# Dart snapshot, the same signing secret and nonces), whose `.env.prod` is in clear: BFF host, tenant and OAuth client. Its TSP and
+# MQTT side sits in the same packed SDK as Chery's and ships certificates only for Chery's EU broker, so it takes Chery's values,
+# which work on a real Chery car since 09-12-2026 (each one a [DUDA] for Lepas: it may have a TSP appId of its own). The channel
+# and the country are each account's, from the cloud's `defaultEnv`, as for Chery (the app's `.env` falls back to 1 and 1).
+LEPAS = Brand(
+    key="lepas",
+    name="Lepas",
+    android_package="com.chery.eu.lepas",
+    bff_host="https://eu-lepas.cheryinternational.com/api",   # the app's BFF_SERVICE
+    tsp_host="https://tspconsole-eu.cheryinternational.com",   # [DUDA] Chery's; packed in the app
+    mqtt_host="tspemqx-app-eu.cheryinternational.com",         # [DUDA] Chery's; the only EU broker the app ships certificates for
+    mqtt_port=8083,                       # [DUDA] Chery's
+    login_tenant_code="3000011",          # the app's TENANT_CODE (Ebro's is 3000010)
+    tsp_tenant_id="",                     # [DUDA] Chery's; packed in the app
+    channel_id=None,                      # each account's: `defaultEnv.channelId` (the app's .env: 1)
+    country_id=None,                      # each account's: `defaultEnv.country` (the app's .env: 1)
+    dept_id=None,                         # the user's own country calling code, as Chery's and Omoda/Jaecoo's
+    tsp_app_id="eu-1",                    # [DUDA] Chery's; packed in the app
+    tsp_app_secret="EBUJPYr7oDd48C9Te9c755942Y7T48dV293Y4Z931J098X41aYf0",   # [DUDA] idem
+    bff_sign_secret="cX5fR8lJ6pK2xD4uH1eK4pY6wA4xO0sK",       # the production secret, present in the app's code
+    bff_sign_nonce="chery_legend_h5",
+    marketing_sign_secret="cX5fR8lJ6pK2xD4uH1eK4pY6wA4xO0sK",
+    marketing_nonce="chery_legend_marketing",
+    app_version="1.0.4",                  # the app's versionName on 18-12-2026
+    oauth_client="legendApp:legendApp",   # the app's AUTHENTICATION_SECRET_KEY
+    login_form="body",                    # the same code as Chery's (UserService.phonePasswordLogin / mailPasswordLogin)
+    login_types=("phone", "email"),
+    pin_length=6,                         # [DUDA] the same keypad code as Chery's; not read again
+    reset_flow="v3",                      # the same code in the three apps (Chery 1.1.0 read on 18-12-2026)
+    verified=False,
+)
+
+BRANDS: dict[str, Brand] = {b.key: b for b in (EBRO, OMODA_JAECOO, CHERY, LEPAS)}
 
 
 def get(key: str | None) -> Brand:

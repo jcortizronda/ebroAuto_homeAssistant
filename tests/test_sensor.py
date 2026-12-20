@@ -168,6 +168,17 @@ async def test_marcadores_invalidos_dejan_el_sensor_en_desconocido(
 
 
 @pytest.mark.usefixtures("init_integration")
+async def test_un_cuentakilometros_a_cero_no_es_una_lectura(hass: HomeAssistant) -> None:
+    """Visto de paso en un S700 (EVbro, 07-12-2026): publicado, sería una caída a 0 en las
+    estadísticas del cuentakilómetros."""
+    coordinator = get_coordinator(hass)
+    coordinator._apply_update({"realtime": {**coordinator.data["realtime"], "odometer": "0.0"}})
+    await hass.async_block_till_done()
+
+    assert hass.states.get("sensor.ebro_0001_cuentakilometros").state == "unknown"
+
+
+@pytest.mark.usefixtures("init_integration")
 async def test_las_temperaturas_de_relleno_no_son_medidas(hass: HomeAssistant) -> None:
     """Un neumático que el coche no ha podido medir llega a −40 °C (extremo del sensor), no
     vacío. Visto en EVbro en coches reales."""

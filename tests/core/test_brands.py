@@ -143,3 +143,30 @@ def test_un_tipo_de_login_desconocido_se_rechaza() -> None:
     with pytest.raises(ValueError):
         ebro_login.form_password_login("x", "pw", "31", login_type="fax", host="h",
                                        tenant_code="t", app_version="v")
+
+
+@pytest.mark.freeze_time(FROZEN)
+def test_lepas_sigue_a_su_app_y_toma_de_chery_el_lado_empaquetado() -> None:
+    """La app de Lepas 1.0.4 es la misma compilación que la de Chery 1.1.0: de su `.env.prod` salen
+    el BFF, el tenant y el cliente OAuth; el lado TSP/MQTT y los secretos son los de Chery."""
+    lepas, chery = brands.LEPAS, brands.CHERY
+    assert (lepas.bff_host, lepas.login_tenant_code, lepas.app_version) == (
+        "https://eu-lepas.cheryinternational.com/api", "3000011", "1.0.4")
+    for campo in ("tsp_host", "mqtt_host", "mqtt_port", "tsp_tenant_id", "tsp_app_id", "tsp_app_secret",
+                  "bff_sign_secret", "bff_sign_nonce", "marketing_sign_secret", "marketing_nonce",
+                  "oauth_client", "login_form", "login_types", "pin_length", "reset_flow"):
+        assert getattr(lepas, campo) == getattr(chery, campo), campo
+    assert lepas.missing() == ["channel_id", "country_id", "dept_id"]
+    assert lepas.needs_default_env and not lepas.verified
+
+    ctx = _ctx(lepas, channel_id="5", country_id="7")
+    h = ebro_auth.headers_post("/tsp/v1/app/vmc/queryList", ctx=ctx)
+    assert (h["TENANT-ID"], h["channelId"], h["version"]) == ("3000011", "5", "1.0.4")
+    firma, _ = ebro_auth.sign_post("/tsp/v1/app/vmc/queryList", int(h["timestamp"]),
+                                   lepas.bff_sign_secret, lepas.bff_sign_nonce)
+    assert h["signature"] == firma
+
+
+def test_cada_marca_restablece_con_su_flujo() -> None:
+    assert {m.key: m.reset_flow for m in brands.BRANDS.values()} == {
+        "ebro": "v2", "omoda_jaecoo": "v3", "chery": "v3", "lepas": "v3"}

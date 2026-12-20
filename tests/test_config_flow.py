@@ -478,20 +478,25 @@ async def test_una_cuenta_omoda_entra_con_su_nube(hass: HomeAssistant, mock_flow
     assert result["title"] == f"Omoda / Jaecoo ({TEST_VIN})"
 
 
-async def test_una_cuenta_chery_pide_antes_su_canal_a_la_nube(
-    hass: HomeAssistant, mock_flow_backend
+@pytest.mark.parametrize(("marca", "nombre"), [("chery", "Chery"), ("lepas", "Lepas")])
+async def test_una_cuenta_chery_o_lepas_pide_antes_su_canal_a_la_nube(
+    hass: HomeAssistant, mock_flow_backend, marca: str, nombre: str
 ) -> None:
+    from custom_components.ebro.core import brands
+
     with patch(
         "custom_components.ebro.core.default_env.fetch",
         return_value={"channel_id": "5", "country_id": "7", "tsp_env": "0"},
     ) as fetch:
         result = await hass.config_entries.flow.async_init(
-            DOMAIN, context={"source": SOURCE_USER}, data={**USER_INPUT, "brand": "chery"})
+            DOMAIN, context={"source": SOURCE_USER}, data={**USER_INPUT, "brand": marca})
         result = await hass.config_entries.flow.async_configure(
             result["flow_id"], user_input=POLL_INPUT)
 
     fetch.assert_called_once()
+    assert mock_flow_backend["login"].call_args[0][1]["bff"] == brands.get(marca).bff_host
     assert result["type"] is FlowResultType.CREATE_ENTRY
+    assert result["title"] == f"{nombre} ({TEST_VIN})"
     assert (result["data"]["channel_id"], result["data"]["country_id"]) == ("5", "7")
 
 
@@ -520,6 +525,7 @@ async def test_si_la_nube_de_chery_no_da_un_canal_usable_no_se_entra(
         ("ebro", "+34 600 000 000", "password_login"),
         ("omoda_jaecoo", "a@b.nl", "form_password_login"),
         ("chery", "600000000", "form_password_login"),
+        ("lepas", "a@b.es", "form_password_login"),
     ],
 )
 def test_cada_marca_entra_con_su_login(hass: HomeAssistant, marca, identificador, llamada) -> None:

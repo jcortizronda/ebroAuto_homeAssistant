@@ -129,3 +129,24 @@ def set_car_nickname(ctx, vin: str, nickname: str, default_flag) -> dict:
 
     values = {"vin": vin, "defaultFlag": default_flag, "nickname": nickname}
     return bff_request(ctx, "PUT", OWNER_AUTH_PATH, headers=_bearer_headers(ctx, OWNER_AUTH_PATH, values), body=values)
+
+
+# ───────────────────────── A destination sent to the car ─────────────────────────
+# Read from the official app 1.0.11 (`RusApiService::sendToCarProvider`; unreachable in Ebro's own app). Sent from EVbro by hand on
+# 15-12-2026 to an S900 PHEV (`code 0`, nothing on the screen that day); on 20-12-2026 the owner found the two destinations in the
+# car's messages: they arrive, later. How long they take is not known.
+SEND_TO_CAR_PATH = "/tsp/v1/app/map/sendToCar"
+DESTINATION_NAME_MAX = 60            # EVbro's own limits: the app's are not known
+DESTINATION_ADDRESS_MAX = 200
+
+
+def send_destination(ctx, tuid, lat: float, lon: float, name: str, address: str) -> dict:
+    """Send a place to the car (it shows it among the car's messages). Returns the cloud's JSON as a dict; `accepted` tells if it
+    took it. BLOCKING (network)."""
+    headers = A.headers_post(SEND_TO_CAR_PATH, ctx=ctx, extra={
+        "Authorization": f"Bearer {wake._access_token(ctx)}",
+        "Content-Type": "application/json; charset=UTF-8",
+        "Accept": "application/json, text/plain, */*"})
+    body = {"vin": ctx.vin, "tUserId": int(tuid), "channelId": ctx.channel_id, "lat": float(lat), "lon": float(lon),
+            "name": name[:DESTINATION_NAME_MAX], "address": address[:DESTINATION_ADDRESS_MAX]}
+    return bff_post(ctx, SEND_TO_CAR_PATH, body, headers=headers)

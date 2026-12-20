@@ -11,30 +11,45 @@ encadenar tres llamadas y confiar en el orden. Un servicio es un acto explícito
 botón, así que encaja con el mismo principio y resuelve el caso de uso: «carga a las 2:00 durante
 4 horas cuando la luz esté barata», en una sola llamada atómica.
 
+`ebro.enviar_destino` manda un sitio a los mensajes del coche, como «Enviar al coche» del mapa de
+la app. Lleva parámetros (dónde), así que tampoco cabe en un botón.
+
 Parar la carga NO está aquí: no lleva parámetros, así que es un botón (`button.py`). Un servicio
 sin campos no se puede poner en una tarjeta ni sale en la página del dispositivo.
 """
 from __future__ import annotations
 
 from datetime import time as dt_time
+import logging
 from typing import TYPE_CHECKING
 
-from homeassistant.const import ATTR_ENTITY_ID
+from homeassistant.const import ATTR_ENTITY_ID, ATTR_LATITUDE, ATTR_LONGITUDE
 from homeassistant.core import HomeAssistant, ServiceCall, callback
-from homeassistant.exceptions import ServiceValidationError
-from homeassistant.helpers import entity_registry as er
+from homeassistant.exceptions import HomeAssistantError, ServiceValidationError
+from homeassistant.helpers import config_validation as cv, entity_registry as er
+from requests import RequestException
 import voluptuous as vol
 
 from .const import CHARGE_MIN_DURATION_MIN, DOMAIN
+from .core import ebro_account
 
 if TYPE_CHECKING:
     from .vehicle.coordinator import EbroCoordinator
 
+_LOGGER = logging.getLogger(__name__)
+
 SERVICE_SCHEDULE_CHARGE = "programar_carga"
+SERVICE_SEND_DESTINATION = "enviar_destino"
 
 ATTR_START = "hora_inicio"
 ATTR_DURATION = "duracion"
 ATTR_ENABLE = "activar"
+ATTR_PLACE = "lugar"
+ATTR_LAT = "latitud"
+ATTR_LON = "longitud"
+ATTR_NAME = "nombre"
+ATTR_ADDRESS = "direccion"
+DEFAULT_DESTINATION_NAME = "Destino"
 
 #: `cv.time` no: el servicio puede llamarse desde YAML (cadena "02:00:00") o desde la interfaz
 #: (objeto `time`), y vol.Any acepta las dos sin obligar al llamador a conocer la diferencia.
@@ -44,6 +59,20 @@ _SCHEMA = vol.Schema({
     vol.Required(ATTR_DURATION): vol.Coerce(int),
     vol.Optional(ATTR_ENABLE, default=True): vol.Coerce(bool),
 })
+
+
+_SCHEMA_DESTINATION = vol.All(
+    vol.Schema({
+        vol.Required(ATTR_ENTITY_ID): vol.Any(str, [str]),
+        vol.Optional(ATTR_PLACE): cv.entity_id,
+        vol.Inclusive(ATTR_LAT, "coordenadas"): cv.latitude,
+        vol.Inclusive(ATTR_LON, "coordenadas"): cv.longitude,
+        vol.Optional(ATTR_NAME): cv.string,
+        vol.Optional(ATTR_ADDRESS, default=""): cv.string,
+    }),
+    cv.has_at_least_one_key(ATTR_PLACE, ATTR_LAT),
+    cv.has_at_most_one_key(ATTR_PLACE, ATTR_LAT),
+)
 
 
 def _minutos(valor) -> int:
@@ -79,6 +108,39 @@ def async_setup_services(hass: HomeAssistant) -> None:
 
     hass.services.async_register(
         DOMAIN, SERVICE_SCHEDULE_CHARGE, _programar_carga, schema=_SCHEMA)
+
+    async def _enviar_destino(call: ServiceCall) -> None:
+        lat, lon, nombre_lugar = _donde(hass, call)
+        nombre = " ".join(call.data.get(ATTR_NAME, "").split()) or nombre_lugar or DEFAULT_DESTINATION_NAME
+        direccion = " ".join(call.data[ATTR_ADDRESS].split())
+        for coordinator in _coordinadores(hass, call):
+            try:
+                respuesta = await coordinator.async_send_destination(lat, lon, nombre, direccion)
+            except RequestException as err:
+                raise HomeAssistantError(
+                    translation_domain=DOMAIN, translation_key="destination_not_sent") from err
+            if not ebro_account.accepted(respuesta):
+                _LOGGER.warning("La nube no ha aceptado el destino: %s", ebro_account.refusal(respuesta))
+                raise HomeAssistantError(
+                    translation_domain=DOMAIN, translation_key="destination_refused")
+
+    hass.services.async_register(
+        DOMAIN, SERVICE_SEND_DESTINATION, _enviar_destino, schema=_SCHEMA_DESTINATION)
+
+
+def _donde(hass: HomeAssistant, call: ServiceCall) -> tuple[float, float, str]:
+    """(latitud, longitud, nombre del sitio) de la llamada: las coordenadas dadas, o las de la
+    entidad `lugar` (una zona, una persona, un rastreador…), con su nombre."""
+    if ATTR_PLACE not in call.data:
+        return call.data[ATTR_LAT], call.data[ATTR_LON], ""
+    estado = hass.states.get(call.data[ATTR_PLACE])
+    lat = estado.attributes.get(ATTR_LATITUDE) if estado else None
+    lon = estado.attributes.get(ATTR_LONGITUDE) if estado else None
+    if lat is None or lon is None:
+        raise ServiceValidationError(
+            translation_domain=DOMAIN, translation_key="place_without_coordinates",
+            translation_placeholders={"entity_id": call.data[ATTR_PLACE]})
+    return float(lat), float(lon), estado.name
 
 
 def _coordinadores(hass: HomeAssistant, call: ServiceCall) -> list[EbroCoordinator]:

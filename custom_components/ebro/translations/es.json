@@ -3,10 +3,10 @@
     "step": {
       "user": {
         "title": "Ebro Auto",
-        "description": "Introduce el teléfono y la contraseña de tu cuenta, y el PIN del vehículo. El VIN y el ID de cuenta se detectan solos. La sesión se renueva sola.\n\n**Omoda / Jaecoo y Chery son experimentales**: usan la misma nube que Ebro con otras constantes, pero no se han probado desde esta integración. Con ellas puedes entrar con el teléfono o con el correo.{reason}",
+        "description": "Introduce el teléfono y la contraseña de tu cuenta, y el PIN del vehículo. El VIN y el ID de cuenta se detectan solos. La sesión se renueva sola.\n\n**Omoda / Jaecoo, Chery y Lepas son experimentales**: usan la misma nube que Ebro con otras constantes, pero no se han probado desde esta integración. Con ellas puedes entrar con el teléfono o con el correo.{reason}",
         "data": {
           "brand": "Marca",
-          "phone": "Teléfono de la cuenta (o correo: Omoda/Jaecoo y Chery)",
+          "phone": "Teléfono de la cuenta (o correo: Omoda/Jaecoo, Chery y Lepas)",
           "password": "Contraseña",
           "pin": "PIN del vehículo (comandos)",
           "area_code": "Prefijo de país (ej. 34)"
@@ -447,6 +447,20 @@
       "hora_de_salida": {
         "name": "Hora de salida"
       }
+    },
+    "event": {
+      "avisos_del_coche": {
+        "name": "Avisos del coche",
+        "state_attributes": {
+          "event_type": {
+            "state": {
+              "anti_theft": "Alarma antirrobo",
+              "occupant": "Personas o animales dentro",
+              "low_12v": "Batería de 12 V baja"
+            }
+          }
+        }
+      }
     }
   },
   "exceptions": {
@@ -470,6 +484,15 @@
     },
     "no_vehicle_target": {
       "message": "El destino no corresponde a ningún vehículo Ebro cargado."
+    },
+    "destination_refused": {
+      "message": "La nube no ha aceptado el destino. El motivo está en el registro de Home Assistant."
+    },
+    "place_without_coordinates": {
+      "message": "«{entity_id}» no tiene latitud ni longitud: elige una zona, una persona o un rastreador con posición, o escribe las coordenadas."
+    },
+    "destination_not_sent": {
+      "message": "No se ha podido mandar el destino: la nube no responde. Reinténtalo en unos minutos."
     }
   },
   "services": {
@@ -488,6 +511,32 @@
         "activar": {
           "name": "Activar",
           "description": "Deja la carga programada encendida al enviarla. Desactívalo para guardar el horario en el coche sin que cargue."
+        }
+      }
+    },
+    "enviar_destino": {
+      "name": "Enviar destino al coche",
+      "description": "Manda un sitio al coche, como «Enviar al coche» del mapa de la app oficial. El coche lo muestra entre sus mensajes, no al momento: puede tardar hasta que se enciende. No pide PIN ni despierta el coche.",
+      "fields": {
+        "lugar": {
+          "name": "Lugar",
+          "description": "Una entidad con posición: una zona, una persona o un rastreador. Si no la eliges, escribe la latitud y la longitud."
+        },
+        "latitud": {
+          "name": "Latitud",
+          "description": "Latitud del destino, si no eliges un lugar."
+        },
+        "longitud": {
+          "name": "Longitud",
+          "description": "Longitud del destino, si no eliges un lugar."
+        },
+        "nombre": {
+          "name": "Nombre",
+          "description": "Cómo se llamará el destino en el coche (como mucho 60 caracteres). Por defecto, el nombre del lugar o «Destino»."
+        },
+        "direccion": {
+          "name": "Dirección",
+          "description": "Dirección que acompaña al destino en el coche (opcional, como mucho 200 caracteres)."
         }
       }
     }

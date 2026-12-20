@@ -1,0 +1,64 @@
+# serializer version: 1
+# name: test_entities[event.ebro_0001_avisos_del_coche-entry]
+  EntityRegistryEntrySnapshot({
+    'aliases': list([
+      None,
+    ]),
+    'area_id': None,
+    'capabilities': dict({
+      <EventEntityCapabilityAttribute.EVENT_TYPES: 'event_types'>: list([
+        'anti_theft',
+        'occupant',
+        'low_12v',
+      ]),
+    }),
+    'config_entry_id': <ANY>,
+    'config_subentry_id': <ANY>,
+    'device_class': None,
+    'device_id': <ANY>,
+    'disabled_by': None,
+    'domain': 'event',
+    'entity_category': None,
+    'entity_id': 'event.ebro_0001_avisos_del_coche',
+    'has_entity_name': True,
+    'hidden_by': None,
+    'icon': None,
+    'id': <ANY>,
+    'labels': set({
+    }),
+    'name': None,
+    'object_id_base': None,
+    'options': dict({
+    }),
+    'original_device_class': None,
+    'original_icon': 'mdi:message-alert',
+    'original_name': 'Avisos del coche',
+    'platform': 'ebro',
+    'previous_unique_id': None,
+    'suggested_object_id': 'ebro_0001_avisos_del_coche',
+    'supported_features': 0,
+    'translation_key': 'avisos_del_coche',
+    'unique_id': 'LSJA0000000000001_car_messages',
+    'unit_of_measurement': None,
+  })
+# ---
+# name: test_entities[event.ebro_0001_avisos_del_coche-state]
+  StateSnapshot({
+    'attributes': ReadOnlyDict({
+      <EventEntityStateAttribute.EVENT_TYPE: 'event_type'>: None,
+      <EventEntityCapabilityAttribute.EVENT_TYPES: 'event_types'>: list([
+        'anti_theft',
+        'occupant',
+        'low_12v',
+      ]),
+      <EntityStateAttribute.FRIENDLY_NAME: 'friendly_name'>: 'Ebro S900 Avisos del coche',
+      <EntityStateAttribute.ICON: 'icon'>: 'mdi:message-alert',
+    }),
+    'context': <ANY>,
+    'entity_id': 'event.ebro_0001_avisos_del_coche',
+    'last_changed': <ANY>,
+    'last_reported': <ANY>,
+    'last_updated': <ANY>,
+    'state': 'unknown',
+  })
+# ---

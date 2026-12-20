@@ -10,9 +10,10 @@ from datetime import time
 from unittest.mock import AsyncMock, patch
 
 from homeassistant.core import HomeAssistant
-from homeassistant.exceptions import ServiceValidationError
+from homeassistant.exceptions import HomeAssistantError, ServiceValidationError
 import pytest
 from pytest_homeassistant_custom_component.common import MockConfigEntry
+import voluptuous as vol
 
 from custom_components.ebro.const import CHARGE_MIN_DURATION_MIN, DOMAIN
 
@@ -121,3 +122,116 @@ async def test_el_servicio_se_registra_una_sola_vez(
     await async_setup(hass, {})
 
     assert hass.services.has_service(DOMAIN, SERVICIO)
+
+
+ENVIAR = "enviar_destino"
+
+
+@pytest.mark.usefixtures("init_integration")
+async def test_enviar_destino_con_coordenadas(hass: HomeAssistant) -> None:
+    coordinator = get_coordinator(hass)
+
+    with patch.object(coordinator, "async_send_destination", AsyncMock(return_value={"code": "0"})) as enviar:
+        await hass.services.async_call(
+            DOMAIN, ENVIAR,
+            {"entity_id": DESTINO, "latitud": 40.4168, "longitud": -3.7038,
+             "nombre": "  Puerta   del Sol ", "direccion": "Madrid"},
+            blocking=True,
+        )
+
+    enviar.assert_awaited_once_with(40.4168, -3.7038, "Puerta del Sol", "Madrid")
+
+
+@pytest.mark.usefixtures("init_integration")
+async def test_enviar_destino_toma_la_posicion_y_el_nombre_del_lugar(hass: HomeAssistant) -> None:
+    hass.states.async_set("zone.oficina", "0", {"latitude": 41.38, "longitude": 2.17, "friendly_name": "Oficina"})
+    coordinator = get_coordinator(hass)
+
+    with patch.object(coordinator, "async_send_destination", AsyncMock(return_value={"code": "0"})) as enviar:
+        await hass.services.async_call(
+            DOMAIN, ENVIAR, {"entity_id": DESTINO, "lugar": "zone.oficina"}, blocking=True)
+
+    enviar.assert_awaited_once_with(41.38, 2.17, "Oficina", "")
+
+
+@pytest.mark.usefixtures("init_integration")
+async def test_enviar_destino_sin_nombre_ni_lugar_se_llama_destino(hass: HomeAssistant) -> None:
+    coordinator = get_coordinator(hass)
+
+    with patch.object(coordinator, "async_send_destination", AsyncMock(return_value={"code": "0"})) as enviar:
+        await hass.services.async_call(
+            DOMAIN, ENVIAR, {"entity_id": DESTINO, "latitud": 1.0, "longitud": 2.0}, blocking=True)
+
+    assert enviar.await_args[0][2] == "Destino"
+
+
+@pytest.mark.usefixtures("init_integration")
+async def test_un_lugar_sin_posicion_se_rechaza(hass: HomeAssistant) -> None:
+    hass.states.async_set("input_boolean.algo", "on")
+    coordinator = get_coordinator(hass)
+
+    with (
+        patch.object(coordinator, "async_send_destination", AsyncMock()) as enviar,
+        pytest.raises(ServiceValidationError),
+    ):
+        await hass.services.async_call(
+            DOMAIN, ENVIAR, {"entity_id": DESTINO, "lugar": "input_boolean.algo"}, blocking=True)
+
+    enviar.assert_not_awaited()
+
+
+@pytest.mark.parametrize(
+    "datos",
+    [
+        pytest.param({}, id="sin-sitio"),
+        pytest.param({"latitud": 40.0}, id="sin-longitud"),
+        pytest.param({"lugar": "zone.home", "latitud": 1.0, "longitud": 2.0}, id="lugar-y-coordenadas"),
+    ],
+)
+@pytest.mark.usefixtures("init_integration")
+async def test_el_sitio_tiene_que_estar_claro(hass: HomeAssistant, datos: dict) -> None:
+    with pytest.raises(vol.Invalid):
+        await hass.services.async_call(DOMAIN, ENVIAR, {"entity_id": DESTINO, **datos}, blocking=True)
+
+
+@pytest.mark.usefixtures("init_integration")
+async def test_si_la_nube_no_acepta_el_destino_es_un_error(hass: HomeAssistant) -> None:
+    coordinator = get_coordinator(hass)
+
+    with (
+        patch.object(coordinator, "async_send_destination", AsyncMock(return_value={"code": "A00001", "msg": "no"})),
+        pytest.raises(HomeAssistantError) as error,
+    ):
+        await hass.services.async_call(
+            DOMAIN, ENVIAR, {"entity_id": DESTINO, "latitud": 1.0, "longitud": 2.0}, blocking=True)
+
+    assert error.value.translation_key == "destination_refused"
+
+
+@pytest.mark.usefixtures("init_integration")
+async def test_el_coordinador_manda_el_destino_con_el_tuserid_del_login(hass: HomeAssistant) -> None:
+    from custom_components.ebro.core import ebro_account, wake
+
+    coordinator = get_coordinator(hass)
+    with (
+        patch.object(wake, "_bff_login", return_value=("UT", "777")),
+        patch.object(ebro_account, "send_destination", return_value={"code": "0"}) as enviar,
+    ):
+        await coordinator.async_send_destination(1.0, 2.0, "Casa", "")
+
+    assert enviar.call_args[0][1:] == ("777", 1.0, 2.0, "Casa", "")
+
+
+@pytest.mark.usefixtures("init_integration")
+async def test_sin_respuesta_de_la_nube_el_destino_no_se_manda(hass: HomeAssistant) -> None:
+    from requests import ConnectionError as SinRed
+
+    coordinator = get_coordinator(hass)
+    with (
+        patch.object(coordinator, "async_send_destination", AsyncMock(side_effect=SinRed("sin red"))),
+        pytest.raises(HomeAssistantError) as error,
+    ):
+        await hass.services.async_call(
+            DOMAIN, ENVIAR, {"entity_id": DESTINO, "latitud": 1.0, "longitud": 2.0}, blocking=True)
+
+    assert error.value.translation_key == "destination_not_sent"
