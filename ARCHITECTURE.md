@@ -13,8 +13,8 @@ el diseño:
   del vehículo; lo que hace es competir con la app oficial, porque la nube de Chery solo admite
   una sesión por cuenta. Quien sí despierta el coche son los comandos.
 
-Ebro, Omoda/Jaecoo y Chery (Tiggo) en Europa comparten ese software de nube con constantes
-distintas (`core/brands.py`). Ebro es la marca probada; las otras dos están portadas y sin probar
+Ebro, Omoda/Jaecoo, Chery (Tiggo) y Lepas en Europa comparten ese software de nube con constantes
+distintas (`core/brands.py`). Ebro es la marca probada; las otras tres están portadas y sin probar
 desde aquí. Una entrada sin marca es de Ebro y su `CoreCtx` es exactamente el de siempre.
 
 **`core/` es compartido con EVbro**, un servidor del mismo autor que guarda una copia casi
@@ -30,7 +30,7 @@ fija byte a byte lo que se manda a la nube de Ebro: si falla, ha cambiado la pet
 custom_components/ebro/
 ├── __init__.py, config_flow.py, diagnostics.py, repairs.py
 ├── sensor.py, binary_sensor.py, switch.py, button.py, climate.py,
-│   cover.py, lock.py, number.py, time.py, device_tracker.py
+│   cover.py, lock.py, number.py, time.py, device_tracker.py, event.py
 │       ↑ Home Assistant los descubre por nombre y ruta. No se pueden mover.
 │
 ├── const.py, helpers.py, models.py, entity.py
@@ -107,11 +107,12 @@ nube SIN `code` (una pasarela caída, un cuerpo que no es JSON) no se da por bue
 | `config_flow.py` | Alta (marca + teléfono o correo + contraseña → descubrir VIN), reautenticación, opciones. |
 | `diagnostics.py` | «Descargar diagnóstico», con lo sensible ya ocultado. |
 | `repairs.py` | Arregla el aviso de PIN erróneo sin desmontar la integración. |
-| `services.py` | `ebro.programar_carga`: hora, duración y activación en una llamada. |
+| `services.py` | `ebro.programar_carga`: hora, duración y activación en una llamada. `ebro.enviar_destino`: un sitio a los mensajes del coche. |
 | `sensor.py`, `binary_sensor.py` | Lecturas del 5A02 y del canal realtime, desde tablas de specs. |
 | `switch.py`, `climate.py`, `lock.py`, `cover.py`, `button.py` | Actuadores: estado + comandos en una entidad. |
 | `number.py`, `time.py` | Preferencias locales. No mandan nada al coche — ver «Qué actúa y qué guarda». |
 | `device_tracker.py` | Posición en el mapa. |
+| `event.py` | «Avisos del coche»: alarma antirrobo, personas o animales dentro y 12 V baja, leídos del buzón de la nube tras cada sonda. |
 | `const.py` | Constantes por secciones, con la comprobación en campo que justifica cada valor. |
 | `helpers.py` | `to_float`, `field_on`, `field`, `realtime`. Funciones puras. |
 | `models.py` | `EbroConfigEntry`, `ChargePreferences`, validación del destino de una preferencia. |
@@ -146,8 +147,9 @@ nube SIN `code` (una pasarela caída, un cuerpo que no es JSON) no se da por bue
 | `taskid.py` | Cómo se consigue un taskId. Ver la nota sobre el PIN más abajo. |
 | `pin_lockout.py` | Anti-bloqueo del PIN. Solo se entra por `attempt()`. |
 | `permissions.py` | `queryVehicleAuthority` como ids denegados; qué órdenes no tiene el coche y el cuerpo recortado. De EVbro. |
-| `brands.py`, `default_env.py` | Constantes de cada marca; canal y país de una cuenta Chery. De EVbro. |
-| `ebro_account.py`, `ebro_reset.py` | Cambiar contraseña, PIN y apodo; restablecer por SMS. De EVbro; la integración no los usa todavía. |
+| `brands.py`, `default_env.py` | Constantes de cada marca; canal y país de una cuenta Chery o Lepas. De EVbro. |
+| `ebro_account.py`, `ebro_reset.py` | Cambiar contraseña, PIN y apodo; restablecer por SMS; mandar un destino al coche. De EVbro; la integración solo usa lo del destino. El restablecimiento «v3» de las otras marcas (captcha de Alibaba, necesita un navegador) solo está en EVbro. |
+| `messages.py` | El buzón de mensajes del coche en la nube y los tres avisos que se reconocen por su texto. |
 | `routing.py` | Tabla de códigos del backend → éxito, remedio, bloqueo, reintento. |
 | `errors.py`, `codes.py` | El error de comando; los códigos como frases legibles. |
 | `http.py` | Las dos formas de hablar con el backend (BFF y TSP) y sus timeouts. |
@@ -431,7 +433,7 @@ Del traspaso de EVbro (12-2026), útil si se amplía la integración:
 
 ```bash
 cd my_develops/ebroAuto_homeAssistant
-.venv-test/bin/pytest tests/ -n 4          # 925 tests, 290 snapshots
+.venv-test/bin/pytest tests/ -n 4          # 961 tests, 292 snapshots
 .venv-test/bin/ruff check custom_components tests
 ```
 

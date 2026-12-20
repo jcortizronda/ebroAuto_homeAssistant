@@ -10,7 +10,7 @@
 
 Monitor and control your **Ebro** car from Home Assistant, without relying on the official app.
 
-It also supports, **experimentally**, **Omoda / Jaecoo** and **Chery** (Tiggo) accounts in Europe:
+It also supports, **experimentally**, **Omoda / Jaecoo**, **Chery** (Tiggo) and **Lepas** accounts in Europe:
 they use the same cloud as Ebro with different constants. See [Other brands](#other-brands-experimental).
 
 > ⚠️ **Unofficial project.** Strictly for personal use, on your own vehicle and your own account.
@@ -29,13 +29,16 @@ they use the same cloud as Ebro with different constants. See [Other brands](#ot
 
 **See** (sensors): battery, electric and fuel range, total and electric odometer, pressure and
 temperature of the four tyres, charging status and time, location on the map, and the state of
-doors, windows, tailgate, hood, sunroof and central locking.
+doors, windows, tailgate, hood, sunroof and central locking. Also the **car's warnings** from the
+cloud: anti-theft alarm, people or animals left inside and 12 V battery low.
 
 **Control** (needs the vehicle PIN): lock and unlock, climate with adjustable temperature, heated
 seats and steering wheel, heated windscreen, windscreen demisting with air, rear defroster, air
 purifier, **quick heating**, tailgate, windows, sunroof (open, close and tilt), alarm, scheduled
 charging with a battery limit, **stop a charge in progress**, **scheduled departure** (prepares the
 battery for the time you leave), locate the car by GPS and make it flash and honk.
+
+And without the PIN: **send a destination to the car**, like the app map's "Send to car".
 
 If the cloud says your car **doesn't have** one of these features (for example, an S700 without a
 heated steering wheel), the integration doesn't create its control. See
@@ -70,8 +73,8 @@ After installing and restarting: **Settings → Devices & services → Add integ
 
 ### Step 1 — your account
 
-- **Brand**: Ebro by default. Omoda / Jaecoo and Chery are experimental.
-- **Phone number** of your Ebro account, with the country prefix. With Omoda / Jaecoo and Chery you
+- **Brand**: Ebro by default. Omoda / Jaecoo, Chery and Lepas are experimental.
+- **Phone number** of your Ebro account, with the country prefix. With Omoda / Jaecoo, Chery and Lepas you
   can also enter the account's **e-mail**.
 - **Password** of the account.
 - **PIN** for remote commands: the same one the app asks for to lock or unlock the car.
@@ -243,6 +246,48 @@ This car **does not allow starting or stopping charging directly** (its "Charge 
 is denied from the factory), so "Stop charging" achieves it by imposing a schedule whose window has
 already ended. It works, but takes a few seconds to take effect.
 
+## Send a destination to the car
+
+The `ebro.enviar_destino` action sends a place to the car, which shows it **among its messages**:
+
+```yaml
+action: ebro.enviar_destino
+target:
+  entity_id: device_tracker.ebro_XXXX_ubicacion
+data:
+  lugar: zone.work           # or latitud and longitud
+  nombre: Office             # optional: the place's name or "Destino" by default
+  direccion: Main Street 1   # optional
+```
+
+The destination can be a zone, a person or a tracker with a position, or a pair of coordinates. It
+needs no PIN and does not wake the car: it only talks to the cloud, and the car confirms nothing.
+
+What is known: the cloud accepts it and, on an S900 PHEV, the destinations showed up among the car's
+messages, but **not right away**. How long they take and what that depends on (turning the car on?)
+is not known, nor whether the navigation can be started from the message.
+
+## Car warnings
+
+The car leaves some warnings in the cloud's message centre, the same one you see in the official app.
+The **"Avisos del coche"** entity (an `event`) reports three of them:
+
+| Type | When |
+|---|---|
+| `anti_theft` | Anti-theft alarm |
+| `occupant` | People or animals left inside |
+| `low_12v` | 12 V battery low |
+
+Use it as an automation trigger (for example, to send yourself a notification). The integration
+reads the messages after each poll of the car, at most once every 5 minutes, without waking it and
+without marking them as read in the app. So **with "Automatic update" off no warning arrives**, and
+with it on they can take as long as the next poll. Only those from the last 6 hours are reported.
+
+Note that **none has been checked by setting it off on purpose**. The cloud gives no codes and the
+warnings are recognised by their Spanish text, so with Home Assistant in another language they might
+not be recognised. Nor is it known whether "anti-theft alarm activated" means the alarm went off or
+only that it was armed (there are few of them, so it looks like the former).
+
 ## Charge limit
 
 The car has no charge cap, so the integration does it on its own:
@@ -307,7 +352,7 @@ If the cloud doesn't answer, nothing is hidden.
 
 ## Other brands (experimental)
 
-Omoda / Jaecoo and Chery (Tiggo) in Europe run the **same cloud software** as Ebro: the same login,
+Omoda / Jaecoo, Chery (Tiggo) and Lepas in Europe run the **same cloud software** as Ebro: the same login,
 the same PIN, the same commands and the same car channel. What changes are the servers and some
 constants, which the integration already ships. Pick the brand in the first setup step.
 
@@ -317,6 +362,9 @@ constants, which the integration already ships. Pick the brand in the first setu
   scheduled charging); the other commands are unverified. When you add the account, the integration
   asks the Chery cloud for your account's channel and country, as the app does.
 - **Omoda / Jaecoo**: nothing tested against a car or against its cloud.
+- **Lepas** (L8 plug-in hybrid): nothing tested, no Lepas has been connected yet. Its app is the same
+  as Chery's, with its own server; the rest (the car channel, the commands) is taken from Chery. As
+  with Chery, the integration asks the cloud for your account's channel and country when you add it.
 
 If you try it, please report it in an issue: with what works and what doesn't, the "experimental"
 label can be dropped.

@@ -10,8 +10,8 @@
 
 Controla y consulta tu coche **Ebro** desde Home Assistant, sin depender de la app oficial.
 
-También admite, **de forma experimental**, las cuentas de **Omoda / Jaecoo** y **Chery** (Tiggo) en
-Europa: usan la misma nube que Ebro con otras constantes. Ver [Otras marcas](#otras-marcas-experimental).
+También admite, **de forma experimental**, las cuentas de **Omoda / Jaecoo**, **Chery** (Tiggo) y
+**Lepas** en Europa: usan la misma nube que Ebro con otras constantes. Ver [Otras marcas](#otras-marcas-experimental).
 
 > ⚠️ **Proyecto no oficial.** Uso estrictamente personal, sobre tu propio vehículo y tu propia
 > cuenta. No está afiliado ni respaldado por Ebro, Chery ni Home Assistant.
@@ -30,7 +30,8 @@ Europa: usan la misma nube que Ebro con otras constantes. Ver [Otras marcas](#ot
 **Ver** (sensores): batería, autonomía eléctrica y de combustible, cuentakilómetros total y
 eléctrico, presión y
 temperatura de los cuatro neumáticos, estado y tiempo de carga, ubicación en el mapa, y el estado de
-puertas, ventanillas, maletero, capó, techo y cierre centralizado.
+puertas, ventanillas, maletero, capó, techo y cierre centralizado. También los **avisos del coche**
+de la nube: alarma antirrobo, personas o animales dentro y batería de 12 V baja.
 
 **Controlar** (necesita el PIN del vehículo): abrir y cerrar el coche, climatización con temperatura
 ajustable, asientos y volante calefactables, parabrisas térmico, desempañado del parabrisas con aire,
@@ -38,6 +39,8 @@ luneta, purificador de aire, **calefacción rápida**, maletero, ventanillas, te
 ventilar), alarma, carga programada con límite de batería, **parar una carga en curso**, **salida
 programada** (prepara la batería para la hora a la que sales), localizar el coche por GPS y hacerlo
 sonar y parpadear.
+
+Y sin PIN: **enviar un destino al coche**, como «Enviar al coche» del mapa de la app.
 
 Si la nube dice que tu coche **no tiene** alguna de estas funciones (por ejemplo, un S700 sin volante
 calefactado), la integración no crea su control. Ver [Funciones que tu coche no tiene](#funciones-que-tu-coche-no-tiene).
@@ -70,8 +73,8 @@ Tras instalar y reiniciar: **Ajustes → Dispositivos y servicios → Añadir in
 
 ### Paso 1 — tu cuenta
 
-- **Marca**: Ebro por defecto. Omoda / Jaecoo y Chery son experimentales.
-- **Teléfono** de tu cuenta Ebro, con el prefijo del país. Con Omoda / Jaecoo y Chery puedes poner
+- **Marca**: Ebro por defecto. Omoda / Jaecoo, Chery y Lepas son experimentales.
+- **Teléfono** de tu cuenta Ebro, con el prefijo del país. Con Omoda / Jaecoo, Chery y Lepas puedes poner
   también el **correo** de la cuenta.
 - **Contraseña** de la cuenta.
 - **PIN** de comandos remotos: el mismo que te pide la app para abrir o cerrar el coche.
@@ -246,6 +249,49 @@ Este coche **no permite arrancar ni parar la carga directamente** (su permiso «
 viene denegado de fábrica), así que «Parar carga» lo consigue imponiendo una programación cuya
 ventana ya ha terminado. Funciona, pero tarda unos segundos en surtir efecto.
 
+## Enviar un destino al coche
+
+La acción `ebro.enviar_destino` manda un sitio al coche, que lo muestra **entre sus mensajes**:
+
+```yaml
+action: ebro.enviar_destino
+target:
+  entity_id: device_tracker.ebro_XXXX_ubicacion
+data:
+  lugar: zone.trabajo        # o latitud y longitud
+  nombre: Oficina            # opcional: por defecto, el nombre del lugar o «Destino»
+  direccion: Calle Mayor 1   # opcional
+```
+
+El destino puede ser una zona, una persona o un rastreador con posición, o unas coordenadas.
+No pide PIN ni despierta el coche: solo habla con la nube, y el coche no confirma nada.
+
+Lo que se sabe: la nube lo acepta y, en un S900 PHEV, los destinos aparecieron entre los mensajes
+del coche, pero **no al momento**. No se sabe cuánto tardan ni de qué depende (¿de encender el
+coche?), ni si desde el mensaje se puede empezar a navegar.
+
+## Avisos del coche
+
+El coche deja algunos avisos en el centro de mensajes de la nube, el mismo que ves en la app oficial.
+La entidad **«Avisos del coche»** (tipo `event`) avisa de tres:
+
+| Tipo | Cuándo |
+|---|---|
+| `anti_theft` | Alarma antirrobo |
+| `occupant` | Se han dejado personas o animales dentro |
+| `low_12v` | Batería de 12 V baja |
+
+Sirve como disparador de automatizaciones (por ejemplo, para mandarte una notificación). La
+integración lee los mensajes después de cada consulta del coche, como mucho una vez cada 5 minutos,
+sin despertarlo y sin marcarlos como leídos en la app. Por eso, **con «Actualización automática»
+apagada no llega ningún aviso**, y con ella encendida pueden tardar lo que tarde la siguiente
+consulta. Solo se publican los de las últimas 6 horas.
+
+Ojo, **ninguno se ha comprobado provocándolo a propósito**. La nube no da códigos y los avisos se
+reconocen por su texto en español, así que con Home Assistant en otro idioma podrían no reconocerse.
+Tampoco se sabe si «alarma antirrobo activada» significa que ha saltado la alarma o solo que se ha
+armado (por lo pocos que hay, parece lo primero).
+
 ## Límite de carga
 
 El coche no trae un tope de carga, así que la integración lo hace por su cuenta:
@@ -311,7 +357,7 @@ Si la nube no contesta, no se oculta nada.
 
 ## Otras marcas (experimental)
 
-Omoda / Jaecoo y Chery (Tiggo) en Europa usan el **mismo software de nube** que Ebro: el mismo inicio
+Omoda / Jaecoo, Chery (Tiggo) y Lepas en Europa usan el **mismo software de nube** que Ebro: el mismo inicio
 de sesión, el mismo PIN, los mismos mandos y el mismo canal del coche. Cambian los servidores y unas
 constantes, que la integración ya trae. Elige la marca en el primer paso del alta.
 
@@ -321,6 +367,9 @@ constantes, que la integración ya trae. Elige la marca en el primer paso del al
   carga programada); el resto de mandos, sin comprobar. Al dar de alta la cuenta, la integración le
   pregunta a la nube de Chery el canal y el país de tu cuenta, como hace la app.
 - **Omoda / Jaecoo**: nada probado contra un coche ni contra su nube.
+- **Lepas** (L8 enchufable): nada probado, todavía no se ha conectado ningún Lepas. Su app es la misma
+  que la de Chery, con su propio servidor; el resto (canal del coche, mandos) se toma de Chery. Como
+  con Chery, el canal y el país de tu cuenta se le preguntan a la nube al darla de alta.
 
 Si lo pruebas, cuéntalo en una *issue*: con lo que funcione y lo que no, se podrá quitar el
 «experimental».
