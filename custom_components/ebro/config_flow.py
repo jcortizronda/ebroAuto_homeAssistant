@@ -105,7 +105,7 @@ class BrandEnvUnsupported(HomeAssistantError):
 
 
 def _default_env(hass: HomeAssistant, data: dict) -> dict:
-    """Canal y país de una cuenta de una marca que los deja a la nube (Chery): `defaultEnv`.
+    """Canal y país de una cuenta de una marca que los deja a la nube (Chery, Lepas): `defaultEnv`.
 
     Como la app, ANTES del login. Devuelve los datos con `channel_id` y `country_id`; lanza
     `CannotConnect` si la nube no los da y `BrandEnvUnsupported` con un entorno que no es el de
@@ -129,7 +129,7 @@ def _default_env(hass: HomeAssistant, data: dict) -> dict:
 def _password_login(hass: HomeAssistant, data: dict) -> tuple[bool, str]:
     """Login con contraseña → guarda el token (raw) en la ruta pendiente. (ok, detalle).
 
-    Ebro: por teléfono, el login de siempre. Omoda/Jaecoo y Chery: el login «de cuerpo», por
+    Ebro: por teléfono, el login de siempre. Omoda/Jaecoo, Chery y Lepas: el login «de cuerpo», por
     teléfono o por correo según lo que se haya escrito. Lanza `CannotConnect` cuando el servidor
     no ha dicho nada de las credenciales."""
     import requests
@@ -301,7 +301,7 @@ class EbroConfigFlow(config_entries.ConfigFlow, domain=DOMAIN):
                 _LOGGER.warning("Ebro: acceso fallido: %s", msg)
 
         # Campos normales: lo único que necesita un usuario de Ebro EU. La marca va primero y
-        # por defecto es Ebro; Omoda/Jaecoo y Chery están sin probar desde esta integración.
+        # por defecto es Ebro; Omoda/Jaecoo, Chery y Lepas están sin probar desde esta integración.
         fields: dict[Any, Any] = {
             vol.Optional(CONF_BRAND, default=brands.DEFAULT_BRAND): vol.In(
                 {key: record.name for key, record in brands.BRANDS.items()}),

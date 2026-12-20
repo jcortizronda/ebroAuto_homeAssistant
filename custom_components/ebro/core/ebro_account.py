@@ -129,3 +129,25 @@ def set_car_nickname(ctx, vin: str, nickname: str, default_flag) -> dict:
 
     values = {"vin": vin, "defaultFlag": default_flag, "nickname": nickname}
     return bff_request(ctx, "PUT", OWNER_AUTH_PATH, headers=_bearer_headers(ctx, OWNER_AUTH_PATH, values), body=values)
+
+
+# — Sending a place to the car (`sendToCar`) —
+# The app's «send to car» of its map. The cloud takes it (`code == "0"`, no `data`) and the car shows it among its messages, but
+# not at once: on 20-12-2026 the two test places sent on 15-12 were found there. [DUDA] how long it takes and on what it depends
+# (turning the car on?), and whether the message can start the navigation. Seen only with an S900 PHEV. It needs no PIN and does
+# not wake the car: it is a call to the cloud, and the car sends no confirmation.
+SEND_TO_CAR_PATH = "/tsp/v1/app/map/sendToCar"
+DESTINATION_NAME_MAX = 60            # EVbro's own limits: the app's are not known
+DESTINATION_ADDRESS_MAX = 200
+
+
+def send_destination(ctx, tuid, lat: float, lon: float, name: str, address: str) -> dict:
+    """Send a place to the car (it shows it among the car's messages). Returns the cloud's JSON as a dict; `accepted` tells if it
+    took it. BLOCKING (network)."""
+    headers = A.headers_post(SEND_TO_CAR_PATH, ctx=ctx, extra={
+        "Authorization": f"Bearer {wake._access_token(ctx)}",
+        "Content-Type": "application/json; charset=UTF-8",
+        "Accept": "application/json, text/plain, */*"})
+    body = {"vin": ctx.vin, "tUserId": int(tuid), "channelId": ctx.channel_id, "lat": float(lat), "lon": float(lon),
+            "name": name[:DESTINATION_NAME_MAX], "address": address[:DESTINATION_ADDRESS_MAX]}
+    return bff_post(ctx, SEND_TO_CAR_PATH, body, headers=headers)

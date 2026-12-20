@@ -24,3 +24,38 @@ programar_carga:
       default: true
       selector:
         boolean:
+
+enviar_destino:
+  target:
+    entity:
+      integration: ebro
+      domain: device_tracker
+  fields:
+    lugar:
+      example: zone.trabajo
+      selector:
+        entity:
+    latitud:
+      example: 40.4168
+      selector:
+        number:
+          min: -90
+          max: 90
+          step: any
+          mode: box
+    longitud:
+      example: -3.7038
+      selector:
+        number:
+          min: -180
+          max: 180
+          step: any
+          mode: box
+    nombre:
+      example: Oficina
+      selector:
+        text:
+    direccion:
+      example: Calle Mayor 1, Madrid
+      selector:
+        text:

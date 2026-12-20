@@ -128,3 +128,39 @@ def test_el_motivo_de_un_rechazo_no_lleva_tokens() -> None:
     assert ebro_account.refusal({"msg": "fallo access_token=SECRETO"}) == "fallo"
     assert ebro_reset.refusal({"msg": "x" * 300}) == "x" * 160
     assert ebro_reset.succeeded({"code": "A00000"}) and not ebro_reset.succeeded({"code": "1"})
+
+
+@pytest.mark.parametrize(
+    ("marca", "ruta", "modulo"),
+    [
+        pytest.param("ebro", ebro_reset.SMS_PATH, "APP-UPDATE-PASSWD", id="ebro-v2"),
+        pytest.param("lepas", ebro_reset.SMS_PATH_V3, "APP-SMS-RESET", id="lepas-v3"),
+    ],
+)
+def test_el_sms_va_a_la_ruta_del_flujo_de_la_marca(ctx: CoreCtx, marca: str, ruta: str, modulo: str) -> None:
+    ctx.brand = marca
+    with (
+        patch.object(ebro_reset.wake, "_access_token", return_value="AT"),
+        patch.object(ebro_reset.requests, "post") as post,
+    ):
+        post.return_value.json.return_value = {"code": 0}
+        ebro_reset.send_sms_code(ctx, "600000000", "34", ebro_reset.password_module(ctx), "prueba")
+
+    assert post.call_args[0][0] == ctx.bff + "/" + ruta
+    assert post.call_args[1]["headers"]["url"] == ruta
+    assert post.call_args[1]["files"]["module"] == (None, modulo)
+
+
+def test_enviar_un_destino_manda_el_cuerpo_de_la_app(ctx: CoreCtx) -> None:
+    with (
+        patch.object(ebro_account.wake, "_access_token", return_value="AT"),
+        patch.object(ebro_account, "bff_post", return_value={"code": "0", "msg": "Operación exitosa"}) as post,
+    ):
+        respuesta = ebro_account.send_destination(ctx, "123", 40.4168, -3.7038, "N" * 70, "D" * 250)
+
+    assert ebro_account.accepted(respuesta)
+    ruta, cuerpo = post.call_args[0][1:3]
+    assert ruta == ebro_account.SEND_TO_CAR_PATH == "/tsp/v1/app/map/sendToCar"
+    assert cuerpo == {"vin": ctx.vin, "tUserId": 123, "channelId": ctx.channel_id, "lat": 40.4168, "lon": -3.7038,
+                      "name": "N" * 60, "address": "D" * 200}
+    assert post.call_args[1]["headers"]["Authorization"] == "Bearer AT"

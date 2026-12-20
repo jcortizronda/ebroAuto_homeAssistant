@@ -8,7 +8,7 @@ leen de aquí. Comandos/despertar/sonda/sesión se delegan al "núcleo de protoc
 from __future__ import annotations
 
 import asyncio
-from datetime import timedelta
+from datetime import datetime, timedelta
 import functools
 import logging
 import os
@@ -17,6 +17,7 @@ import time
 
 from homeassistant.core import HomeAssistant, callback
 from homeassistant.exceptions import HomeAssistantError
+from homeassistant.helpers.dispatcher import async_dispatcher_send
 from homeassistant.helpers.event import async_call_later, async_track_time_interval
 from homeassistant.helpers.update_coordinator import DataUpdateCoordinator
 from homeassistant.util import dt as dt_util
@@ -102,6 +103,17 @@ def _one_conversation(func):
         with self._cloud_lock:
             return func(self, *args, **kwargs)
     return wrapper
+
+
+# Mensajes del coche en la nube (core/messages.py): como mucho una lectura cada 5 min, y solo
+# los de menos de 6 h (los mismos límites que EVbro)
+CAR_MESSAGES_EVERY_S = 5 * 60
+CAR_MESSAGES_MAX_AGE = timedelta(hours=6)
+
+
+def car_message_signal(entry_id: str) -> str:
+    """La señal con la que el coordinador pasa un aviso del coche a su entidad `event`."""
+    return f"ebro_car_message_{entry_id}"
 
 
 # `hass.data[DOMAIN][PIN_LOCKOUTS_KEY]`: el anti-bloqueo del PIN de cada cuenta, por tUserId
@@ -214,6 +226,10 @@ class EbroCoordinator(DataUpdateCoordinator):
         #: Ver `async_probe`.
         self._probe_task: asyncio.Task | None = None
         self._probe_task_forced = False
+        self._car_messages_read_at: float | None = None   # time.monotonic() de la última lectura
+        self._car_messages_seen: set[str] = set()
+        #: el último aviso del coche ya publicado (lo restaura la entidad `event` al arrancar)
+        self.car_messages_since: datetime | None = None
         # Monitor de diagnóstico para el DESARROLLADOR (ver diag_monitor.py). Dormido salvo
         # que exista la bandera: mientras lo esté, cada punto de enganche es un solo
         # `is not None` — vale sobre todo para `_on_car_message`, que corre en cada push.
@@ -466,6 +482,7 @@ class EbroCoordinator(DataUpdateCoordinator):
         # controla con el interruptor y con los intervalos.
         await self.async_refresh_charge_schedule()
         await self.async_refresh_departure_schedule()
+        await self.async_check_car_messages()
         self.polling.schedule_next()
 
     def _connect_car(self) -> None:
@@ -960,6 +977,59 @@ class EbroCoordinator(DataUpdateCoordinator):
     def _query_theft(self) -> int | None:
         from ..core import commands as CMD
         return CMD.query_theft_switch(self.ctx)
+
+    async def async_check_car_messages(self) -> None:
+        """Lee los mensajes del coche en la nube y publica los avisos nuevos (alarma antirrobo,
+        personas o animales dentro, batería de 12 V baja) en la entidad `event`.
+
+        Best-effort y barato: como mucho una vez cada 5 min, con la sesión que ya hay (no inicia
+        ni renueva ninguna) y sin despertar el coche. Los registros traen datos personales: no
+        se registran."""
+        from ..core import messages
+
+        ahora = time.monotonic()
+        if self._car_messages_read_at is not None and ahora - self._car_messages_read_at < CAR_MESSAGES_EVERY_S:
+            return
+        self._car_messages_read_at = ahora
+        try:
+            registros = await self.hass.async_add_executor_job(self._fetch_car_messages)
+        except Exception as err:   # best-effort: un aviso perdido no rompe la lectura
+            _LOGGER.debug("[mensajes] no se pudieron leer: %s", type(err).__name__)
+            return
+        limite = dt_util.utcnow() - CAR_MESSAGES_MAX_AGE
+        if self.car_messages_since is not None:
+            limite = max(limite, self.car_messages_since)
+        vistos = self._car_messages_seen
+        self._car_messages_seen = {str(r.get("id")) for r in registros if r.get("id") is not None}
+        for registro in sorted(registros, key=lambda r: messages.sent_at(r) or limite):
+            enviado = messages.sent_at(registro)
+            tipo = messages.classify(registro)
+            if (tipo is None or enviado is None or enviado <= limite or str(registro.get("id")) in vistos
+                    or not messages.is_for(registro, self.vin)):
+                continue
+            self.car_messages_since = enviado
+            async_dispatcher_send(self.hass, car_message_signal(self.entry.entry_id), tipo,
+                                  {"title": str(registro.get("title") or ""), "sent_at": enviado.isoformat()})
+
+    @_one_conversation
+    def _fetch_car_messages(self) -> list[dict]:
+        from ..core import messages
+
+        return messages.fetch(self.ctx)
+
+    async def async_send_destination(self, lat: float, lon: float, name: str, address: str) -> dict:
+        """Manda un sitio a los mensajes del coche (`sendToCar`). Solo habla con la nube: no pide
+        PIN ni despierta el coche, y el coche no confirma. Devuelve la respuesta de la nube."""
+        return await self.hass.async_add_executor_job(
+            self._send_destination, lat, lon, name, address)
+
+    @_one_conversation
+    def _send_destination(self, lat: float, lon: float, name: str, address: str) -> dict:
+        from ..core import ebro_account, wake
+
+        _token, tuid = wake._bff_login(self.ctx)
+        return ebro_account.send_destination(
+            self.ctx, tuid or self.tuserid, lat, lon, name, address)
 
     async def async_wake(self) -> None:
         await self.hass.async_add_executor_job(self._wake)

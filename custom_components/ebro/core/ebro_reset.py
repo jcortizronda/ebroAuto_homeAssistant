@@ -13,6 +13,10 @@ The rest NOT yet tried against the real cloud.
    with the first three (`nonce = chery_legend_marketing`).
 3. PIN: `tsp/v1/app/cpm/smsCheck` with the code, then `tsp/v1/app/cpm/retrievePassword` with the new PIN (no taskId).
    Password: `marketing/v1/user/user/passwd` with everything in the query string, signed with `areaCode` and `mobile`.
+
+Omoda/Jaecoo, Chery and Lepas (`Brand.reset_flow == "v3"`, read in the Chery app 1.1.0 on 18-12-2026, never tried) ask for the
+SMS at `marketing/v3/…` with the same form and signature, and their password module is another one. Their captcha is Alibaba
+Cloud's and needs a browser, so this integration does not offer their reset; EVbro's `core/` has the rest of that flow.
 """
 from __future__ import annotations
 
@@ -23,7 +27,7 @@ from Crypto.Cipher import AES
 from Crypto.Util.Padding import pad
 import requests
 
-from . import ebro_auth as A, wake
+from . import brands, ebro_auth as A, wake
 from .ebro_login import aes_encrypt_password
 from .http import WRITE_TIMEOUT_S, _as_dict, bff_post
 
@@ -32,8 +36,10 @@ CAPTCHA_WIDTH = 310                     # the app draws the background 310 px wi
 CAPTCHA_Y = 5
 MARKETING_NONCE = "chery_legend_marketing"
 SMS_PATH = "marketing/v2/app/code/sendSmsCode"
-MODULE_PIN = "TSP-UPDATE-PASSWD"
+SMS_PATH_V3 = "marketing/v3/app/code/sendSmsCode"
+MODULE_PIN = "TSP-UPDATE-PASSWD"         # both flows
 MODULE_PASSWORD = "APP-UPDATE-PASSWD"
+MODULE_PASSWORD_V3 = "APP-SMS-RESET"
 SMS_CHECK_PATH = "/tsp/v1/app/cpm/smsCheck"
 RETRIEVE_PIN_PATH = "/tsp/v1/app/cpm/retrievePassword"
 RESET_PASSWORD_PATH = "/marketing/v1/user/user/passwd"
@@ -43,6 +49,16 @@ RESET_PASSWORD_SIGNED_URL = "/v1/user/user/passwd"      # what the app signs (`F
 def _marketing(ctx) -> tuple[str, str]:
     """The brand's secret and nonce for the marketing routes; without them, Ebro's (the BFF secret and `MARKETING_NONCE`)."""
     return (getattr(ctx, "marketing_sign_secret", "") or A.SIGN_SECRET, getattr(ctx, "marketing_nonce", "") or MARKETING_NONCE)
+
+
+def is_v3(ctx) -> bool:
+    """True when the account's brand resets with the «v3» flow (Alibaba's captcha) and not with Ebro's puzzle."""
+    return brands.get(getattr(ctx, "brand", None)).reset_flow == "v3"
+
+
+def password_module(ctx) -> str:
+    """The SMS `module` of a password reset for the account's brand."""
+    return MODULE_PASSWORD_V3 if is_v3(ctx) else MODULE_PASSWORD
 
 
 def _bearer(ctx, path: str, **kw) -> dict:
@@ -92,15 +108,17 @@ def captcha_check(ctx, token: str, secret_key: str, x: float) -> str | None:
 
 
 def send_sms_code(ctx, phone: str, area_code: str, module: str, verification: str) -> dict:
-    """Ask the cloud to send the code by SMS. Returns its JSON (`code == 0` = sent). BLOCKING."""
+    """Ask the cloud to send the code by SMS, at the route of the account's brand. Returns its JSON (`code == 0` = sent).
+    BLOCKING."""
+    path = SMS_PATH_V3 if is_v3(ctx) else SMS_PATH
     values = {"mobile": phone, "module": module, "areaCode": area_code}
     secret, nonce = _marketing(ctx)
-    sig, ts, keys = A.sign_values(SMS_PATH, values, secret=secret, nonce=nonce)
-    headers = _bearer(ctx, "/" + SMS_PATH)
+    sig, ts, keys = A.sign_values(path, values, secret=secret, nonce=nonce)
+    headers = _bearer(ctx, "/" + path)
     headers.pop("Content-Type", None)                    # a multipart form: `requests` writes its own
-    headers.update({"signature": sig, "nonce": nonce, "url": SMS_PATH, "timestamp": str(ts), "keys": keys})
+    headers.update({"signature": sig, "nonce": nonce, "url": path, "timestamp": str(ts), "keys": keys})
     form = {**values, "captchaVerification": verification}
-    response = requests.post(ctx.bff + "/" + SMS_PATH, headers=headers, files={k: (None, v) for k, v in form.items()},
+    response = requests.post(ctx.bff + "/" + path, headers=headers, files={k: (None, v) for k, v in form.items()},
                              timeout=WRITE_TIMEOUT_S)
     return _as_dict(response)
 

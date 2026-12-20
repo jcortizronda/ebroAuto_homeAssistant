@@ -145,6 +145,10 @@ def mock_core() -> Generator[dict[str, MagicMock]]:
             return_value=None,
         ) as query_denied,
         patch(
+            "custom_components.ebro.vehicle.coordinator.EbroCoordinator._fetch_car_messages",
+            return_value=[],
+        ) as fetch_car_messages,
+        patch(
             "custom_components.ebro.core.session.check",
             return_value=(True, "sesión válida", "OK"),
         ) as session_check,
@@ -180,6 +184,7 @@ def mock_core() -> Generator[dict[str, MagicMock]]:
             "connect_car": connect_car,
             "fetch_identity": fetch_identity,
             "query_denied": query_denied,
+            "fetch_car_messages": fetch_car_messages,
             "session_check": session_check,
             "session_refresh": session_refresh,
             "commands_send": commands_send,

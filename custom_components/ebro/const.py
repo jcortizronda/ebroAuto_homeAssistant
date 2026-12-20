@@ -8,7 +8,7 @@ salen de una comprobación en campo con el coche delante, no de una preferencia.
 
 DOMAIN = "ebro"
 PLATFORMS = ["sensor", "binary_sensor", "button", "lock", "switch", "climate",
-             "number", "time", "cover", "device_tracker"]
+             "number", "time", "cover", "device_tracker", "event"]
 
 # Longitud máxima del ESTADO de una entidad en Home Assistant. Los mensajes de resultado
 # (comando/despertar/sonda) se publican como estado de un sensor: pasarse de aquí no da un
@@ -64,7 +64,7 @@ DEFAULT_VEHICLE_NAME = "Ebro Auto"
 VEHICLE_BRAND = "Ebro"
 
 # ─────────────────────── Marca · de qué nube es la cuenta ───────────────────────
-# Ebro, Omoda/Jaecoo y Chery (Tiggo) en Europa usan el mismo software de nube de Chery
+# Ebro, Omoda/Jaecoo, Chery (Tiggo) y Lepas en Europa usan el mismo software de nube de Chery
 # International con constantes distintas (core/brands.py). Ausente = Ebro (las entradas
 # anteriores a las marcas). Solo Ebro está probada desde esta integración.
 CONF_BRAND = "brand"
