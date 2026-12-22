@@ -6,6 +6,11 @@
 # HA core. No añadir aquí pytest ni syrupy sueltos: los fija este paquete.
 pytest-homeassistant-custom-component==0.13.352
 
+# habluetooth 10 (21-12-2026) cambió `util.recover_adapter` por `recover_adapter_with_result`, y el
+# arnés de arriba aún parchea el nombre viejo: con la 10 revientan todos los tests. Quitar el
+# límite cuando una versión nueva del arnés lo resuelva.
+habluetooth<10
+
 # Dependencias de EJECUCIÓN de la propia integración (= manifest.json → "requirements").
 # En producción las instala Home Assistant al cargar el componente; en los tests hay que
 # ponerlas a mano, o los imports de `core/` fallan ya en la fase de colección.
